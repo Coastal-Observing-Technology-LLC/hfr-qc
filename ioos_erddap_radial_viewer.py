@@ -280,7 +280,7 @@ def plot_radial_qc_arrows(frame, qc_column="PRIM", scale_minutes=12,
     return fig
 
 
-def combine_uwls(radials, spacing_km=3, search_radius_km=3, min_radials=3, max_hdop=999, min_sites=2):
+def combine_uwls(radials, spacing_km=3, search_radius_km=3, min_radials=3, max_hdop=999, min_sites=2, max_radial_speed=300, max_total_speed=300):
     """Windowed UWLS vectors using HFRadarPy's solver or its equivalent least-squares equations."""
     try:
         from hfradarpy.hfrnet import uwlsTotal
@@ -310,6 +310,13 @@ def combine_uwls(radials, spacing_km=3, search_radius_km=3, min_radials=3, max_h
     if len(frames) < 2:
         return pd.DataFrame()
     data = pd.concat(frames, ignore_index=True).dropna(subset=["LOND", "LATD", "VELU", "VELV", "site"]).reset_index(drop=True)
+    radial_speed = np.hypot(
+        pd.to_numeric(data.VELU, errors="coerce").to_numpy(float),
+        pd.to_numeric(data.VELV, errors="coerce").to_numpy(float),
+    )
+    data = data.loc[radial_speed <= float(max_radial_speed)].reset_index(drop=True)
+    if data.empty:
+        return pd.DataFrame()
     # Seed grid only in actual overlapping radial coverage: bins with at least two sites within search radius.
     transform = Transformer.from_crs("EPSG:4326", "EPSG:32617", always_xy=True)
     x, y = transform.transform(data.LOND.to_numpy(), data.LATD.to_numpy())
@@ -334,10 +341,11 @@ def combine_uwls(radials, spacing_km=3, search_radius_km=3, min_radials=3, max_h
         compass = (np.degrees(np.arctan2(obs.VELU.to_numpy(float), obs.VELV.to_numpy(float)))+360)%360
         heading = (90-compass)%360
         sol = uwlsTotal(speed, heading)
-        if not np.isfinite(sol.u) or not np.isfinite(sol.v) or not np.isfinite(sol.hdop) or sol.hdop > max_hdop:
+        total_speed = float(np.hypot(sol.u, sol.v)) if np.isfinite(sol.u) and np.isfinite(sol.v) else np.nan
+        if not np.isfinite(total_speed) or not np.isfinite(sol.hdop) or sol.hdop > max_hdop or total_speed > float(max_total_speed):
             continue
         results.append({"LOND": candidates.iloc[i].lon, "LATD": candidates.iloc[i].lat,
-                        "VELU": float(sol.u), "VELV": float(sol.v), "VELO": float(np.hypot(sol.u,sol.v)),
+                        "VELU": float(sol.u), "VELV": float(sol.v), "VELO": total_speed,
                         "HDOP": float(sol.hdop), "NRAD": len(obs), "NSITE": site_count})
     result = pd.DataFrame(results)
     result.attrs["solver"] = solver_name

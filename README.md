@@ -36,7 +36,11 @@ The QC settings are shared by both workflows:
 - Q205 velocity difference, range and bearing neighborhood scales, neighborhood radius, and minimum neighbors
 - Q206 warning and failure velocity differences and maximum time gap
 
-Total-vector controls include grid spacing, radial search radius, minimum contributing observations, minimum radar count, maximum HDOP, fail-radial exclusion, crossing-angle overlay and proximity, and separate radial/vector arrow scales.
+Total-vector controls include grid spacing, radial search radius, radial and total speed limits, minimum contributing observations, minimum radar count, maximum HDOP, fail-radial exclusion, crossing-angle overlay and proximity, and separate radial/vector arrow scales.
+
+The **IOOS HFRNet 2 km (USEGC)** and **6 km (USEGC)** presets use published US East Coast and Gulf product processing metadata: 2/6 km grid spacing, 3/10 km search radius, 300 cm/s radial and total speed limits, at least 3 radials from 2 sites, and maximum HDOP 1.25. This app uses its own exploratory grid placement, so its vector results are not a bit-for-bit reproduction of NOAA’s production grid.
+
+Regional QC presets set Q202 and Q205 to the documented Gulf Stream or shelf-water thresholds. Q206 remains an exploratory local calculation.
 
 Q201 cannot be evaluated because ERDDAP tableDAP rows do not include the source LLUV header. Q205 and Q206 are local exploratory implementations and may differ from an operational QARTOD pipeline. The hourly vectors are exploratory UWLS estimates from the available radial rows.
 

@@ -26,6 +26,7 @@ logo_path = "COTECH_Logo1_darkmode.png" if st.context.theme.type == "dark" else 
 st.image(logo_path, width=260)
 st.title("SECOORA Radial QC and Total Vectors")
 st.caption("Inspect QC on individual radial sweeps or combine selected radars into hourly total vectors.")
+st.link_button("Open QC Google Sheet", "https://docs.google.com/spreadsheets/d/1XlhNMHv6NbnEEtRKtrVXPgJMc1JOT6fPjAafTE-cyjI/edit?usp=sharing")
 
 
 @st.cache_data(ttl=900, show_spinner=False)
@@ -92,14 +93,24 @@ with st.sidebar:
     st.header("Workflow")
     workflow = st.radio("Choose view", ("Individual radial QC", "Hourly total vectors"))
     qc_column = st.selectbox("Color radial arrows by", ("PRIM", "Q202", "Q203", "Q205", "Q206"))
-    radial_arrow_minutes = st.slider("Radial arrow length scale (minutes)", 1, 120, 60)
+    radial_arrow_minutes = st.slider("Radial arrow length scale", 1, 120, 60)
 
     st.header("QC parameters")
+    qc_presets = {
+        "Gulf Stream QC": {"high_speed": 250.0, "max_speed": 250.0, "spatial_difference": 50.0},
+        "Shelf water QC": {"high_speed": 150.0, "max_speed": 150.0, "spatial_difference": 30.0},
+        "Custom": {"high_speed": 150.0, "max_speed": 250.0, "spatial_difference": 30.0},
+    }
+    qc_keys = {"Gulf Stream QC": "gulf_stream", "Shelf water QC": "shelf_water", "Custom": "custom"}
+    qc_profile = st.selectbox("Regional QC preset", tuple(qc_presets), key="qc_profile")
+    qc_defaults = qc_presets[qc_profile]
+    qc_key = qc_keys[qc_profile]
+    st.caption("Presets set Q202 speed and Q205 spatial-difference thresholds. Q206 remains at the app’s exploratory thresholds.")
     with st.expander("Edit QC thresholds and neighborhood rules", expanded=False):
-        high_speed = st.number_input("Q202 warning speed (cm/s)", min_value=0.0, value=150.0, step=5.0)
-        max_speed = st.number_input("Q202 failure speed (cm/s)", min_value=0.0, value=250.0, step=5.0)
+        high_speed = st.number_input("Q202 warning speed (cm/s)", min_value=0.0, value=qc_defaults["high_speed"], step=5.0, key=f"{qc_key}_high_speed")
+        max_speed = st.number_input("Q202 failure speed (cm/s)", min_value=0.0, value=qc_defaults["max_speed"], step=5.0, key=f"{qc_key}_max_speed")
         q203_invalid_mask = st.number_input("Q203 invalid VFLG bit mask", min_value=0, value=128, step=1)
-        spatial_difference = st.number_input("Q205 spatial difference (cm/s)", min_value=0.0, value=30.0, step=1.0)
+        spatial_difference = st.number_input("Q205 spatial difference (cm/s)", min_value=0.0, value=qc_defaults["spatial_difference"], step=1.0, key=f"{qc_key}_spatial_difference")
         q205_range_factor = st.number_input("Q205 range-neighborhood factor", min_value=0.1, value=2.1, step=0.1)
         q205_bearing_width = st.number_input("Q205 bearing-neighborhood width (degrees)", min_value=0.1, value=10.0, step=1.0)
         q205_neighborhood_radius = st.number_input("Q205 normalized neighborhood radius", min_value=0.1, value=1.0, step=0.1)
@@ -107,16 +118,27 @@ with st.sidebar:
         temporal_warn = st.number_input("Q206 warning difference (cm/s)", min_value=0.0, value=36.0, step=1.0)
         temporal_fail = st.number_input("Q206 failure difference (cm/s)", min_value=0.0, value=54.0, step=1.0)
         temporal_max_gap = st.number_input("Q206 maximum comparison gap (minutes)", min_value=1.0, value=90.0, step=5.0)
-
     vector_settings = {}
     if workflow == "Hourly total vectors":
         st.header("Vector parameters")
+        vector_presets = {
+            "IOOS HFRNet 2 km (USEGC)": {"spacing_km": 2.0, "search_radius_km": 3.0, "max_radial_speed": 300.0, "max_total_speed": 300.0, "min_radials": 3, "min_sites": 2, "max_hdop": 1.25},
+            "IOOS HFRNet 6 km (USEGC)": {"spacing_km": 6.0, "search_radius_km": 10.0, "max_radial_speed": 300.0, "max_total_speed": 300.0, "min_radials": 3, "min_sites": 2, "max_hdop": 1.25},
+            "Custom": {"spacing_km": 2.0, "search_radius_km": 3.0, "max_radial_speed": 300.0, "max_total_speed": 300.0, "min_radials": 3, "min_sites": 2, "max_hdop": 999.0},
+        }
+        vector_keys = {"IOOS HFRNet 2 km (USEGC)": "usegc_2km", "IOOS HFRNet 6 km (USEGC)": "usegc_6km", "Custom": "custom"}
+        vector_profile = st.selectbox("Vector settings preset", tuple(vector_presets), key="vector_profile")
+        vector_defaults = vector_presets[vector_profile]
+        vector_key = vector_keys[vector_profile]
+        st.caption("IOOS HFRNet USEGC parameters. This app uses its own exploratory grid placement, so results may differ from NOAA’s published grid.")
         with st.expander("Edit vector and input settings", expanded=False):
-            vector_settings["spacing_km"] = st.number_input("Vector grid spacing (km)", min_value=0.5, value=2.0, step=0.5)
-            vector_settings["search_radius_km"] = st.number_input("Radial search radius (km)", min_value=0.5, value=3.0, step=0.5)
-            vector_settings["min_radials"] = st.number_input("Minimum contributing observations", min_value=2, value=3, step=1)
-            vector_settings["min_sites"] = st.number_input("Minimum distinct radars per vector", min_value=2, value=2, step=1)
-            vector_settings["max_hdop"] = st.number_input("Maximum HDOP", min_value=0.1, value=999.0, step=1.0)
+            vector_settings["spacing_km"] = st.number_input("Vector grid spacing (km)", min_value=0.5, value=vector_defaults["spacing_km"], step=0.5, key=f"{vector_key}_spacing_km")
+            vector_settings["search_radius_km"] = st.number_input("Radial search radius (km)", min_value=0.5, value=vector_defaults["search_radius_km"], step=0.5, key=f"{vector_key}_search_radius_km")
+            vector_settings["max_radial_speed"] = st.number_input("Maximum radial speed (cm/s)", min_value=0.0, value=vector_defaults["max_radial_speed"], step=10.0, key=f"{vector_key}_max_radial_speed")
+            vector_settings["max_total_speed"] = st.number_input("Maximum total-vector speed (cm/s)", min_value=0.0, value=vector_defaults["max_total_speed"], step=10.0, key=f"{vector_key}_max_total_speed")
+            vector_settings["min_radials"] = st.number_input("Minimum contributing observations", min_value=2, value=vector_defaults["min_radials"], step=1, key=f"{vector_key}_min_radials")
+            vector_settings["min_sites"] = st.number_input("Minimum distinct radars per vector", min_value=2, value=vector_defaults["min_sites"], step=1, key=f"{vector_key}_min_sites")
+            vector_settings["max_hdop"] = st.number_input("Maximum HDOP", min_value=0.1, value=vector_defaults["max_hdop"], step=0.05, key=f"{vector_key}_max_hdop")
             vector_settings["exclude_primary_fails"] = st.checkbox("Exclude PRIMARY-fail radials from vectors", value=False)
             vector_settings["show_angles"] = st.checkbox("Show radial crossing angles", value=False)
             vector_settings["angle_proximity_km"] = st.number_input("Crossing-angle match distance (km)", min_value=0.5, value=5.0, step=0.5)
@@ -317,6 +339,8 @@ else:
         min_radials=vector_settings["min_radials"],
         max_hdop=vector_settings["max_hdop"],
         min_sites=vector_settings["min_sites"],
+        max_radial_speed=vector_settings["max_radial_speed"],
+        max_total_speed=vector_settings["max_total_speed"],
     )
     if vectors.empty:
         st.warning("No total vectors met the coverage, radial-count, and geometry settings. Try more radars or broader vector settings.")
