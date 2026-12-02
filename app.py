@@ -110,7 +110,7 @@ with st.sidebar:
     if workflow == "Hourly total vectors":
         st.header("Vector parameters")
         with st.expander("Edit vector and input settings", expanded=False):
-            vector_settings["spacing_km"] = st.number_input("Vector grid spacing (km)", min_value=0.5, value=3.0, step=0.5)
+            vector_settings["spacing_km"] = st.number_input("Vector grid spacing (km)", min_value=0.5, value=2.0, step=0.5)
             vector_settings["search_radius_km"] = st.number_input("Radial search radius (km)", min_value=0.5, value=3.0, step=0.5)
             vector_settings["min_radials"] = st.number_input("Minimum contributing observations", min_value=2, value=3, step=1)
             vector_settings["min_sites"] = st.number_input("Minimum distinct radars per vector", min_value=2, value=2, step=1)
