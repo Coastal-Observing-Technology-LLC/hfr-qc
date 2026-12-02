@@ -307,6 +307,8 @@ def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,
             prior = pd.concat(candidates, ignore_index=True)
             prior_time = pd.to_datetime(prior["time_utc"], utc=True).max()
             prior = prior[pd.to_datetime(prior["time_utc"], utc=True) == prior_time]
+            if temporal_max_gap_minutes is not None and (sweep_time - prior_time).total_seconds() > float(temporal_max_gap_minutes) * 60:
+                continue
             if "site" in sweep and "site" in prior:
                 prior = prior[prior["site"] == sweep["site"].iloc[0]]
             old_velocity_column = "VELO" if "VELO" in prior else ("speed_uv" if "speed_uv" in prior else None)

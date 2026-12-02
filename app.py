@@ -117,6 +117,7 @@ with st.sidebar:
         q205_min_neighbors = st.number_input("Q205 minimum neighborhood points", min_value=2, value=3, step=1)
         temporal_warn = st.number_input("Q206 warning difference (cm/s)", min_value=0.0, value=36.0, step=1.0)
         temporal_fail = st.number_input("Q206 failure difference (cm/s)", min_value=0.0, value=54.0, step=1.0)
+        temporal_max_gap = st.number_input("Q206 maximum prior-file age (minutes)", min_value=1.0, value=90.0, step=5.0)
     vector_settings = {}
     if workflow == "Hourly total vectors":
         st.header("Vector parameters")
@@ -156,6 +157,7 @@ qc_settings = {
     "spatial_difference": spatial_difference,
     "temporal_warn": temporal_warn,
     "temporal_fail": temporal_fail,
+    "temporal_max_gap_minutes": temporal_max_gap,
     "q203_invalid_mask": 128,
     "q205_range_factor": q205_range_factor,
     "q205_bearing_width": q205_bearing_width,
@@ -179,11 +181,11 @@ if workflow == "Individual radial QC":
         selected_date = st.date_input("UTC date", value=datetime.now(UTC).date())
         lookup = st.button("Find available radial file times", type="primary", use_container_width=True)
 
-    selected_key = (workflow, selected_dataset, selected_date.isoformat())
+    selected_key = (workflow, selected_dataset, selected_date.isoformat(), float(temporal_max_gap))
     if lookup:
         start = datetime.combine(selected_date, time.min, tzinfo=UTC)
         end = start + timedelta(days=1)
-        lookup_start = start - timedelta(days=7)
+        lookup_start = start - timedelta(minutes=float(temporal_max_gap))
         try:
             with st.spinner("Looking up available timestamps, including Q206 history…"):
                 lookup_times = get_times(selected_dataset, lookup_start.isoformat(), end.isoformat())
@@ -255,8 +257,8 @@ else:
 
     center = datetime.combine(vector_date, vector_time, tzinfo=UTC)
     left, right = center - timedelta(minutes=30), center + timedelta(minutes=30)
-    lookup_start, lookup_end = center - timedelta(days=7), center + timedelta(minutes=30, seconds=1)
-    vector_key = (workflow, tuple(selected_datasets), center.isoformat())
+    lookup_start, lookup_end = center - timedelta(minutes=30 + float(temporal_max_gap)), center + timedelta(minutes=30, seconds=1)
+    vector_key = (workflow, tuple(selected_datasets), center.isoformat(), float(temporal_max_gap))
     if vector_lookup:
         if len(selected_datasets) < 2:
             st.error("Select at least two radar datasets to calculate total vectors.")
