@@ -381,28 +381,19 @@ else:
 
     affected_vectors = pd.DataFrame()
     if highlight_fail_affected and not original_vectors.empty:
-        filtered_by_cell = {}
-        if not vectors.empty:
-            for _, recalculated in vectors.iterrows():
-                cell = (int(recalculated["_GRID_X"]), int(recalculated["_GRID_Y"]))
-                filtered_by_cell[cell] = recalculated
+        filtered_cells = (
+            set(zip(vectors["_GRID_X"].astype(int), vectors["_GRID_Y"].astype(int)))
+            if not vectors.empty else set()
+        )
         affected_rows = []
         for _, original in original_vectors.iterrows():
             cell = (int(original["_GRID_X"]), int(original["_GRID_Y"]))
-            recalculated = filtered_by_cell.get(cell)
-            if recalculated is None:
+            if cell not in filtered_cells:
                 impact_status = "Removed"
-            else:
-                magnitude_changed = not np.isclose(
-                    float(original["VELO"]), float(recalculated["VELO"]), rtol=1e-5, atol=1e-3
-                )
-                original_direction = (np.degrees(np.arctan2(original["VELU"], original["VELV"])) + 360.0) % 360.0
-                recalculated_direction = (np.degrees(np.arctan2(recalculated["VELU"], recalculated["VELV"])) + 360.0) % 360.0
-                direction_difference = abs((original_direction - recalculated_direction + 180.0) % 360.0 - 180.0)
-                direction_changed = direction_difference > 0.01
-                if not magnitude_changed and not direction_changed:
-                    continue
+            elif int(original["_PRIMARY_FAIL_COUNT"]) > 0:
                 impact_status = "Modified"
+            else:
+                continue
             row = original.copy()
             row["_IMPACT_STATUS"] = impact_status
             affected_rows.append(row)
