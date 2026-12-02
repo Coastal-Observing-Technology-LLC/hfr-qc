@@ -225,7 +225,7 @@ def _get_angular_resolution(frame):
         return None
     if isinstance(raw, str):
         import re
-        match = re.search(r"[-+]?\\d*\\.?\\d+", raw)
+        match = re.search(r"[-+]?\d*\.?\d+", raw)
         if not match:
             return None
         raw = match.group(0)
