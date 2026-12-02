@@ -117,7 +117,17 @@ with st.sidebar:
         )
         selected_date = st.date_input("UTC date", value=datetime.now(UTC).date())
         lookup = st.button("Find available radial file times", type="primary", use_container_width=True)
-    qc_column = st.selectbox("Color radial arrows by", (("PRIM - Primary flag", "PRIM"), ("Q202 - Maximum velocity", "Q202"), ("Q203 - Valid location", "Q203"), ("Q205 - Spatial median", "Q205"), ("Q206 - Temporal gradient", "Q206")))
+    qc_labels = {
+        "PRIM": "PRIM - Primary flag",
+        "Q202": "Q202 - Maximum velocity",
+        "Q203": "Q203 - Valid location",
+        "Q205": "Q205 - Spatial median",
+        "Q206": "Q206 - Temporal gradient",
+    }
+    qc_column = st.selectbox(
+        "Color radial arrows by", tuple(qc_labels),
+        format_func=lambda code: qc_labels[code],
+    )
     radial_arrow_minutes = st.slider("Radial arrow length scale", 1, 120, 60)
 
     st.header("QC parameters")
