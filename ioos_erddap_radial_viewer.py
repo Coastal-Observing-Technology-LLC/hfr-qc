@@ -353,7 +353,7 @@ def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,
 
 
 def plot_radial_qc_arrows(frame, qc_column="PRIM", scale_minutes=12,
-                          color_override=None, layer_name=None):
+                          color_override=None, layer_name=None, line_width=2):
     """Plot radial velocity arrows whose geodesic length scales with speed and time."""
     from plotly.graph_objects import Figure, Scattermap
     from pyproj import Geod
@@ -398,6 +398,12 @@ def plot_radial_qc_arrows(frame, qc_column="PRIM", scale_minutes=12,
             time_text = str(row.get("time_utc", ""))
             site_text = str(row.get("site", ""))
             details = [f"{site_text} · {time_text}", f"QC: {label}", f"Speed: {speed[i]:.1f} cm/s", f"Direction: {bearing[i]:.1f}°"]
+            impact_status = row.get("_IMPACT_STATUS")
+            if pd.notna(impact_status):
+                details.append(f"PRIMARY-fail exclusion impact: {impact_status}")
+            fail_count = row.get("_PRIMARY_FAIL_COUNT")
+            if pd.notna(fail_count) and int(fail_count) > 0:
+                details.append(f"Removed PRIMARY-fail contributors: {int(fail_count)}")
             for key in ("RNGE", "BEAR", "Q202", "Q203", "Q205", "Q206", "PRIM", "HDOP", "NRAD", "NSITE"):
                 if key in row and pd.notna(row[key]):
                     details.append(f"{key}: {row[key]}")
@@ -407,7 +413,7 @@ def plot_radial_qc_arrows(frame, qc_column="PRIM", scale_minutes=12,
             hover.extend([tip, tip, None, tip, tip, None, tip, tip, None])
         fig.add_trace(Scattermap(
             lon=lons, lat=lats, mode="lines", name=label,
-            line={"color": color, "width": 2}, customdata=hover,
+            line={"color": color, "width": float(line_width)}, customdata=hover,
             hovertemplate="%{customdata}<extra></extra>", connectgaps=False,
         ))
 
@@ -425,7 +431,7 @@ def plot_radial_qc_arrows(frame, qc_column="PRIM", scale_minutes=12,
     return fig
 
 
-def combine_uwls(radials, spacing_km=3, search_radius_km=3, min_radials=3, max_hdop=999, min_sites=2, max_radial_speed=300, max_total_speed=300):
+def combine_uwls(radials, spacing_km=3, search_radius_km=3, min_radials=3, max_hdop=999, min_sites=2, max_radial_speed=300, max_total_speed=300, track_primary_failures=False):
     """Windowed UWLS vectors using HFRadarPy's solver or its equivalent least-squares equations."""
     try:
         from hfradarpy.hfrnet import uwlsTotal
@@ -489,9 +495,14 @@ def combine_uwls(radials, spacing_km=3, search_radius_km=3, min_radials=3, max_h
         total_speed = float(np.hypot(sol.u, sol.v)) if np.isfinite(sol.u) and np.isfinite(sol.v) else np.nan
         if not np.isfinite(total_speed) or not np.isfinite(sol.hdop) or sol.hdop > max_hdop or total_speed > float(max_total_speed):
             continue
-        results.append({"LOND": candidates.iloc[i].lon, "LATD": candidates.iloc[i].lat,
-                        "VELU": float(sol.u), "VELV": float(sol.v), "VELO": total_speed,
-                        "HDOP": float(sol.hdop), "NRAD": len(obs), "NSITE": site_count})
+        result_row = {"LOND": candidates.iloc[i].lon, "LATD": candidates.iloc[i].lat,
+                      "VELU": float(sol.u), "VELV": float(sol.v), "VELO": total_speed,
+                      "HDOP": float(sol.hdop), "NRAD": len(obs), "NSITE": site_count}
+        if track_primary_failures:
+            cell_key = candidates.index[i]
+            result_row["_GRID_X"], result_row["_GRID_Y"] = int(cell_key[0]), int(cell_key[1])
+            result_row["_PRIMARY_FAIL_COUNT"] = int((obs["PRIM"] == 4).sum()) if "PRIM" in obs else 0
+        results.append(result_row)
     result = pd.DataFrame(results)
     result.attrs["solver"] = solver_name
     return result

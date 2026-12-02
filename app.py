@@ -152,6 +152,7 @@ with st.sidebar:
             vector_settings["min_sites"] = st.number_input("Minimum distinct radars per vector", min_value=2, value=vector_defaults["min_sites"], step=1, key=f"{vector_key}_min_sites")
             vector_settings["max_hdop"] = st.number_input("Maximum HDOP", min_value=0.1, value=vector_defaults["max_hdop"], step=0.05, key=f"{vector_key}_max_hdop")
             vector_settings["exclude_primary_fails"] = st.checkbox("Exclude PRIMARY-fail radials from vectors", value=False)
+            vector_settings["highlight_fail_affected"] = st.checkbox("Highlight fail-affected vectors", value=False, disabled=not vector_settings["exclude_primary_fails"], help="Shows the original vector in pink when excluding PRIMARY-fail radial observations removes it or changes its contributing observations. Pink arrows are labeled Removed or Modified on hover.")
             vector_settings["show_angles"] = st.checkbox("Show radial crossing angles", value=False)
             vector_settings["angle_proximity_km"] = st.number_input("Crossing-angle match distance (km)", min_value=0.5, value=5.0, step=0.5)
             vector_settings["vector_arrow_minutes"] = st.slider("Total-vector arrow length scale", 1, 120, 60)
@@ -351,18 +352,63 @@ else:
     excluded_primary_fail_count = int((qc.PRIM == 4).sum()) if vector_settings["exclude_primary_fails"] else 0
     vector_source = qc.loc[qc.PRIM != 4].copy() if vector_settings["exclude_primary_fails"] else qc
     vector_inputs = [group.copy() for _, group in vector_source.groupby("dataset_id") if not group.empty]
+    highlight_fail_affected = (
+        vector_settings["exclude_primary_fails"] and vector_settings["highlight_fail_affected"]
+    )
     if vector_settings["exclude_primary_fails"]:
         st.caption(f"Excluded {excluded_primary_fail_count:,} PRIMARY-fail radial observations before vector estimation. Vectors remain only where the remaining observations meet the count and geometry settings.")
-    vectors = combine_uwls(
-        vector_inputs,
-        spacing_km=vector_settings["spacing_km"],
-        search_radius_km=vector_settings["search_radius_km"],
-        min_radials=vector_settings["min_radials"],
-        max_hdop=vector_settings["max_hdop"],
-        min_sites=vector_settings["min_sites"],
-        max_radial_speed=vector_settings["max_radial_speed"],
-        max_total_speed=vector_settings["max_total_speed"],
-    )
+
+    vector_kwargs = {
+        "spacing_km": vector_settings["spacing_km"],
+        "search_radius_km": vector_settings["search_radius_km"],
+        "min_radials": vector_settings["min_radials"],
+        "max_hdop": vector_settings["max_hdop"],
+        "min_sites": vector_settings["min_sites"],
+        "max_radial_speed": vector_settings["max_radial_speed"],
+        "max_total_speed": vector_settings["max_total_speed"],
+    }
+    original_vectors = pd.DataFrame()
+    if highlight_fail_affected:
+        original_inputs = [group.copy() for _, group in qc.groupby("dataset_id") if not group.empty]
+        original_vectors = combine_uwls(
+            original_inputs, **vector_kwargs, track_primary_failures=True
+        )
+        vectors = combine_uwls(
+            vector_inputs, **vector_kwargs, track_primary_failures=True
+        )
+    else:
+        vectors = combine_uwls(vector_inputs, **vector_kwargs)
+
+    affected_vectors = pd.DataFrame()
+    if highlight_fail_affected and not original_vectors.empty:
+        filtered_cells = (
+            set(zip(vectors["_GRID_X"].astype(int), vectors["_GRID_Y"].astype(int)))
+            if not vectors.empty else set()
+        )
+        affected_rows = []
+        for _, original in original_vectors.iterrows():
+            cell = (int(original["_GRID_X"]), int(original["_GRID_Y"]))
+            if cell not in filtered_cells:
+                impact_status = "Removed"
+            elif int(original["_PRIMARY_FAIL_COUNT"]) > 0:
+                impact_status = "Modified"
+            else:
+                continue
+            row = original.copy()
+            row["_IMPACT_STATUS"] = impact_status
+            affected_rows.append(row)
+        if affected_rows:
+            affected_vectors = pd.DataFrame(affected_rows)
+
+    # Draw the original result first, so the recalculated black vector remains visible on top.
+    if not affected_vectors.empty:
+        original_fig = plot_radial_qc_arrows(
+            affected_vectors, qc_column=None, scale_minutes=vector_settings["vector_arrow_minutes"],
+            color_override="#e75480", layer_name="Original fail-affected vectors", line_width=4,
+        )
+        for trace in original_fig.data:
+            fig.add_trace(trace)
+
     if vectors.empty:
         st.warning("No total vectors met the coverage, radial-count, and geometry settings. Try more radars or broader vector settings.")
     else:
@@ -373,6 +419,17 @@ else:
         for trace in vector_fig.data:
             fig.add_trace(trace)
         st.write(f"Calculated {len(vectors):,} total vectors · solver: {vectors.attrs.get('solver', 'UWLS')}")
+    fig.update_layout(height=760, legend={"orientation": "h"})
+    st.plotly_chart(fig, use_container_width=True)
+    if not vectors.empty:
+        public_vectors = vectors.drop(
+            columns=["_GRID_X", "_GRID_Y", "_PRIMARY_FAIL_COUNT"], errors="ignore"
+        )
+        st.download_button(
+            "Download hourly total vectors (CSV)", public_vectors.to_csv(index=False).encode("utf-8"),
+            file_name=f"total_vectors_{center.strftime('%Y%m%dT%H%M%SZ')}.csv", mime="text/csv",
+        )
+
     fig.update_layout(height=760, legend={"orientation": "h"})
     st.plotly_chart(fig, use_container_width=True)
     if not vectors.empty:
