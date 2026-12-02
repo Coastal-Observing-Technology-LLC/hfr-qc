@@ -239,7 +239,7 @@ if workflow == "Individual radial QC":
             st.session_state.pop("lookup_times", None)
 
     if st.session_state.get("lookup_key") != selected_key:
-        st.info("Choose a radar and UTC date on the left, then find its available radial file times. On mobile, expand the menu using the arrow in the upper-left corner.")
+        st.info("Choose a radar and UTC date on the left, then search its available radial file times. On mobile, expand the menu using the arrow in the upper-left corner.")
         st.stop()
     times = st.session_state.get("available_times", [])
     if not times:
@@ -302,7 +302,7 @@ else:
             st.session_state["vector_lookup_errors"] = lookup_errors
 
     if st.session_state.get("vector_lookup_key") != vector_key:
-        st.info("Choose radars and a center date and hour on the left, then find available radials. On mobile, expand the menu using the arrow in the upper-left corner.")
+        st.info("Choose radars and a center date and hour on the left. On mobile, expand the menu using the arrow in the upper-left corner.")
         st.stop()
     time_map = st.session_state.get("vector_times", {})
     lookup_errors = st.session_state.get("vector_lookup_errors", {})
