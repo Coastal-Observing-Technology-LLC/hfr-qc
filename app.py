@@ -105,7 +105,7 @@ with st.sidebar:
         vector_date = st.date_input("Center date (UTC)", value=datetime.now(UTC).date(), key="vector_date")
         vector_time = st.time_input("Center hour (UTC)", value=time(datetime.now(UTC).hour, 0), key="vector_time")
         vector_settings["exclude_primary_fails"] = st.checkbox("Exclude PRIMARY-fail radials from vectors", value=False)
-        vector_settings["highlight_fail_affected"] = st.checkbox("Highlight fail-affected vectors", value=False, disabled=not vector_settings["exclude_primary_fails"], help="Checking \"Exclude PRIMARY-fail radials from vectors\" shows the original vector in pink if it is removed or its magnitude or direction changes. Hover over a pink vector to see whether it was removed or modified and how many PRIMARY-fail contributors were excluded.")
+        vector_settings["highlight_fail_affected"] = st.checkbox("Highlight fail-affected vectors", value=False, disabled=not vector_settings["exclude_primary_fails"], help="Available when checking \"Exclude PRIMARY-fail radials from vectors.\" Highlights vectors in pink that were removed or modified (changes in speed/direction) from the exclusion of QC-failed radial observations. Hover over pink vectors to see more details.")
         vector_lookup = st.button("Find Radials and Generate Plot", type="primary", use_container_width=True)
     elif workflow == "Individual radial QC":
         st.header("Select radial")
