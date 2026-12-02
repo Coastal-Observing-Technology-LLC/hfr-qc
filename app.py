@@ -106,7 +106,7 @@ with st.sidebar:
     qc_profile = st.selectbox("Regional QC preset", tuple(qc_presets), key="qc_profile")
     qc_defaults = qc_presets[qc_profile]
     qc_key = qc_keys[qc_profile]
-    st.caption("Q202, Q203, Q206, and PRIM follow HFRadarPy behavior where ERDDAP fields allow. Q205 uses the app’s KD-tree neighborhood approximation because tableDAP omits radial-header angular resolution. Q201 syntax and the default Q203 land mask also require source-file information.")
+    st.caption("Q202, Q203, Q206, and PRIM follow HFRadarPy behavior where ERDDAP fields allow. Q205 uses HFRadarPy radial-bin logic when angular-resolution metadata is available and falls back to the app’s KD-tree neighborhood approximation when it is absent. Q201 syntax and the default Q203 land mask also require source-file information.")
     with st.expander("Edit QC thresholds and neighborhood rules", expanded=False):
         high_speed = st.number_input("Q202 warning speed (cm/s)", min_value=0.0, value=qc_defaults["high_speed"], step=5.0, key=f"{qc_key}_high_speed")
         max_speed = st.number_input("Q202 failure speed (cm/s)", min_value=0.0, value=qc_defaults["max_speed"], step=5.0, key=f"{qc_key}_max_speed")

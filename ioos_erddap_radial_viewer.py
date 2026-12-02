@@ -107,7 +107,76 @@ def _primary(*columns):
     return evaluated.max(axis=1)
 
 
-def _radial_q205_flags(sweep, velocity, range_cell_limit, angular_limit,
+def _radial_q205_hfr_flags(sweep, velocity, angular_resolution, range_cell_limit, angular_limit, current_difference):
+    """Port HFRadarPy's spatial-median bin-window logic for ERDDAP radial rows."""
+    n = len(sweep)
+    flags = np.ones(n, dtype=int)
+    if not {"RNGE", "BEAR"}.issubset(sweep.columns):
+        return np.full(n, 2, dtype=int)
+    try:
+        ranges = pd.to_numeric(sweep["RNGE"], errors="coerce").to_numpy(float)
+        bearings = pd.to_numeric(sweep["BEAR"], errors="coerce").to_numpy(float)
+        bearing_step = float(angular_resolution)
+        if not np.isfinite(bearing_step) or bearing_step <= 0:
+            raise ValueError("invalid radial-header angular resolution")
+        range_limit = int(round(float(range_cell_limit)))
+        bearing_limit = int(float(angular_limit) / bearing_step)
+        if range_limit < 0 or bearing_limit < 0:
+            raise ValueError("invalid Q205 neighborhood limits")
+
+        if "SPRC" in sweep.columns and pd.to_numeric(sweep["SPRC"], errors="coerce").notna().any():
+            range_cells = pd.to_numeric(sweep["SPRC"], errors="coerce").to_numpy(float)
+        else:
+            unique_ranges = np.sort(np.unique(ranges[np.isfinite(ranges)]))
+            range_steps = pd.Series(unique_ranges).diff().dropna()
+            range_steps = range_steps[range_steps > 0]
+            if range_steps.empty:
+                raise ValueError("range resolution unavailable")
+            range_step = float(range_steps.mode().iloc[0])
+            range_cells = ranges / range_step
+        if not np.all(np.isfinite(range_cells)):
+            raise ValueError("range cells contain missing values")
+
+        bearing_adjustment = np.mod(np.nanmin(bearings), bearing_step)
+        bearing_cells = (((bearings - bearing_adjustment) / bearing_step) - 1).astype(int)
+        range_cells = np.rint(range_cells).astype(int)
+        bearing_count = int(round(360.0 / bearing_step))
+        range_count = int(np.max(range_cells)) + 1
+        if range_count <= 0 or np.any(range_cells < 0):
+            raise ValueError("invalid radial cell indices")
+        if bearing_count * range_count > 2_000_000:
+            raise ValueError("inferred Q205 grid is too large to evaluate safely")
+
+        radial_grid = np.full((bearing_count, range_count), np.nan, dtype=float)
+        index_grid = np.full((bearing_count, range_count), -1, dtype=int)
+        for row_index, (bearing_cell, range_cell) in enumerate(zip(bearing_cells, range_cells)):
+            radial_grid[bearing_cell, range_cell] = velocity[row_index]
+            index_grid[bearing_cell, range_cell] = row_index
+
+        # HFRadarPy's loop only produces a result for occupied radial bins.
+        # Iterate those bins directly instead of scanning every empty grid cell.
+        for bearing_cell, range_cell in np.argwhere(index_grid >= 0):
+            bearing_indexes = np.arange(
+                bearing_cell - bearing_limit, bearing_cell + bearing_limit + 1
+            ) % bearing_count
+            range_indexes = np.arange(
+                max(0, range_cell - range_limit),
+                min(range_count, range_cell + range_limit + 1),
+            )
+            neighborhood = radial_grid[np.ix_(bearing_indexes, range_indexes)]
+            median = np.nanmedian(neighborhood) if np.isfinite(neighborhood).any() else np.nan
+            row_index = index_grid[bearing_cell, range_cell]
+            if np.isfinite(median):
+                difference = abs(velocity[row_index] - median)
+                if difference > float(current_difference):
+                    flags[row_index] = 4
+        return flags
+    except Exception:
+        # HFRadarPy marks the test Not Evaluated when its spatial test cannot run.
+        return np.full(n, 2, dtype=int)
+
+
+def _radial_q205_kdtree_flags(sweep, velocity, range_cell_limit, angular_limit,
                        neighborhood_radius, min_neighbors, current_difference):
     """KD-tree spatial-median approximation for ERDDAP rows without radial headers."""
     n = len(sweep)
@@ -143,6 +212,43 @@ def _radial_q205_flags(sweep, velocity, range_cell_limit, angular_limit,
     return flags
 
 
+def _get_angular_resolution(frame):
+    """Read radial-header angular resolution when a caller has attached it."""
+    raw = frame.attrs.get("AngularResolution", frame.attrs.get("angular_resolution"))
+    if raw is None and isinstance(frame.attrs.get("metadata"), dict):
+        metadata = frame.attrs["metadata"]
+        raw = metadata.get("AngularResolution", metadata.get("angular_resolution"))
+    if raw is None and "AngularResolution" in frame.columns:
+        values = pd.to_numeric(frame["AngularResolution"], errors="coerce").dropna()
+        raw = values.iloc[0] if not values.empty else None
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        import re
+        match = re.search(r"[-+]?\\d*\\.?\\d+", raw)
+        if not match:
+            return None
+        raw = match.group(0)
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if np.isfinite(value) and value > 0 else None
+
+
+def _radial_q205_flags(sweep, velocity, angular_resolution, range_cell_limit,
+                       angular_limit, neighborhood_radius, min_neighbors, current_difference):
+    """Use HFRadarPy binning when header metadata exists; otherwise use KD-tree fallback."""
+    if angular_resolution is not None:
+        return _radial_q205_hfr_flags(
+            sweep, velocity, angular_resolution, range_cell_limit, angular_limit, current_difference
+        )
+    return _radial_q205_kdtree_flags(
+        sweep, velocity, range_cell_limit, angular_limit,
+        neighborhood_radius, min_neighbors, current_difference
+    )
+
+
 def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,
                        spatial_difference=30, temporal_warn=36, temporal_fail=54,
                        q203_invalid_mask=128, q205_range_factor=2.1,
@@ -165,13 +271,15 @@ def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,
     if {"dataset_id", "time_utc"}.issubset(out.columns):
         for _, sweep in out.groupby(["dataset_id", "time_utc"], sort=False):
             ix = sweep.index.to_numpy()
+            angular_resolution = _get_angular_resolution(sweep)
             q205[ix] = _radial_q205_flags(
-                sweep, radial_velocity[ix], q205_range_factor, q205_bearing_width,
+                sweep, radial_velocity[ix], angular_resolution, q205_range_factor, q205_bearing_width,
                 q205_neighborhood_radius, q205_min_neighbors, spatial_difference
             )
     elif len(out):
+        angular_resolution = _get_angular_resolution(out)
         q205[:] = _radial_q205_flags(
-            out, radial_velocity, q205_range_factor, q205_bearing_width,
+            out, radial_velocity, angular_resolution, q205_range_factor, q205_bearing_width,
             q205_neighborhood_radius, q205_min_neighbors, spatial_difference
         )
 
