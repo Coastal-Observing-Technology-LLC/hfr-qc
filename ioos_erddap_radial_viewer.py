@@ -101,121 +101,152 @@ def discover_sweep_times(dataset_id, start, end):
 
 
 def _primary(*columns):
+    """HFRadarPy primary flag: worst evaluated flag; Not Evaluated is ignored."""
     values = np.column_stack(columns).astype(int)
-    # QARTOD primary flag: fail dominates suspect; then not evaluated; else pass.
-    return np.where(np.any(values == 4, axis=1), 4,
-           np.where(np.any(values == 3, axis=1), 3,
-           np.where(np.all(values == 2, axis=1), 2, 1)))
+    evaluated = np.where(values == 2, 1, values)
+    return evaluated.max(axis=1)
+
+
+def _radial_q205_flags(sweep, velocity, range_cell_limit, angular_limit, current_difference):
+    """Port HFRadarPy's spatial-median bin-window logic for ERDDAP radial rows."""
+    n = len(sweep)
+    flags = np.ones(n, dtype=int)
+    if not {"RNGE", "BEAR"}.issubset(sweep.columns):
+        return np.full(n, 2, dtype=int)
+    try:
+        ranges = pd.to_numeric(sweep["RNGE"], errors="coerce").to_numpy(float)
+        bearings = pd.to_numeric(sweep["BEAR"], errors="coerce").to_numpy(float)
+        # ERDDAP tableDAP omits the radial header's AngularResolution; use
+        # the smallest positive observed bearing step as HFRadarPy's fallback.
+        unique_bearings = np.unique(bearings[np.isfinite(bearings)])
+        steps = np.diff(np.sort(unique_bearings))
+        steps = steps[steps > 1e-6]
+        if not len(steps):
+            raise ValueError("bearing resolution unavailable")
+        bearing_step = float(np.min(steps))
+        range_limit = int(round(float(range_cell_limit)))
+        bearing_limit = int(float(angular_limit) / bearing_step)
+        if range_limit < 0 or bearing_limit < 0:
+            raise ValueError("invalid Q205 neighborhood limits")
+
+        if "SPRC" in sweep.columns and pd.to_numeric(sweep["SPRC"], errors="coerce").notna().any():
+            range_cells = pd.to_numeric(sweep["SPRC"], errors="coerce").to_numpy(float)
+        else:
+            unique_ranges = np.sort(np.unique(ranges[np.isfinite(ranges)]))
+            range_steps = pd.Series(unique_ranges).diff().dropna()
+            range_steps = range_steps[range_steps > 0]
+            if range_steps.empty:
+                raise ValueError("range resolution unavailable")
+            range_step = float(range_steps.mode().iloc[0])
+            range_cells = ranges / range_step
+        if not np.all(np.isfinite(range_cells)):
+            raise ValueError("range cells contain missing values")
+
+        bearing_adjustment = np.mod(np.nanmin(bearings), bearing_step)
+        bearing_cells = (((bearings - bearing_adjustment) / bearing_step) - 1).astype(int)
+        range_cells = np.rint(range_cells).astype(int)
+        bearing_count = max(int(round(360.0 / bearing_step)), int(np.max(bearing_cells)) + 1)
+        range_count = int(np.max(range_cells)) + 1
+        if bearing_count <= 0 or range_count <= 0 or np.any(range_cells < 0):
+            raise ValueError("invalid radial cell indices")
+
+        radial_grid = np.full((bearing_count, range_count), np.nan, dtype=float)
+        index_grid = np.full((bearing_count, range_count), -1, dtype=int)
+        for row_index, (bearing_cell, range_cell) in enumerate(zip(bearing_cells, range_cells)):
+            radial_grid[bearing_cell, range_cell] = velocity[row_index]
+            index_grid[bearing_cell, range_cell] = row_index
+
+        for bearing_cell in range(bearing_count):
+            bearing_indexes = np.arange(bearing_cell - bearing_limit, bearing_cell + bearing_limit + 1) % bearing_count
+            for range_cell in range(range_count):
+                range_indexes = np.arange(max(0, range_cell - range_limit), min(range_count, range_cell + range_limit + 1))
+                neighborhood = radial_grid[np.ix_(bearing_indexes, range_indexes)]
+                median = np.nanmedian(neighborhood) if np.isfinite(neighborhood).any() else np.nan
+                row_index = index_grid[bearing_cell, range_cell]
+                if row_index >= 0 and np.isfinite(median):
+                    difference = abs(velocity[row_index] - median)
+                    if difference > float(current_difference):
+                        flags[row_index] = 4
+        return flags
+    except Exception:
+        # HFRadarPy marks the test Not Evaluated when its spatial test cannot run.
+        return np.full(n, 2, dtype=int)
 
 
 def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,
                        spatial_difference=30, temporal_warn=36, temporal_fail=54,
                        q203_invalid_mask=128, q205_range_factor=2.1,
                        q205_bearing_width=10, q205_neighborhood_radius=1.0,
-                       q205_min_neighbors=3,
-                       temporal_max_gap_minutes=90):
-    """Evaluate Q202, Q203, Q205, Q206 on ERDDAP rows; Q201 is unavailable for tabular exports."""
+                       q205_min_neighbors=3, temporal_max_gap_minutes=None):
+    """Evaluate available radial QC using HFRadarPy behavior where ERDDAP fields permit."""
     out = frame.copy().reset_index(drop=True)
-    radial_velocity = pd.to_numeric(out.get("VELO", out.get("speed_uv")), errors="coerce").to_numpy()
+    radial_velocity = pd.to_numeric(out.get("VELO", out.get("speed_uv")), errors="coerce").to_numpy(float)
     speed = np.abs(radial_velocity)
+    # HFRadarPy initializes Q202 to Pass and applies strict greater-than thresholds.
     q202 = np.where(speed > max_speed, 4, np.where(speed > high_speed, 3, 1))
-    if "VFLG" in out:
-        q203 = np.where((pd.to_numeric(out.VFLG, errors="coerce").fillna(0).astype(int).to_numpy() & int(q203_invalid_mask)) != 0, 4, 1)
-    else:
-        q203 = np.full(len(out), 2)
 
-    q205 = np.ones(len(out), dtype=int)
-    # Approximate the radial spatial median separately for each dataset sweep.
-    if {"RNGE", "BEAR"}.issubset(out.columns) and out["RNGE"].notna().any():
+    if "VFLG" in out:
+        vflg = pd.to_numeric(out["VFLG"], errors="coerce")
+        q203 = np.where(vflg.to_numpy() == int(q203_invalid_mask), 4, 1)
+    else:
+        q203 = np.full(len(out), 2, dtype=int)
+
+    q205 = np.full(len(out), 2, dtype=int)
+    if {"dataset_id", "time_utc"}.issubset(out.columns):
         for _, sweep in out.groupby(["dataset_id", "time_utc"], sort=False):
             ix = sweep.index.to_numpy()
-            rng = pd.to_numeric(sweep.RNGE, errors="coerce").to_numpy(float)
-            bearing = pd.to_numeric(sweep.BEAR, errors="coerce").to_numpy(float)
-            valid = np.isfinite(rng) & np.isfinite(bearing) & np.isfinite(radial_velocity[ix])
-            if valid.sum() < int(q205_min_neighbors):
-                continue
-            local_range = rng[valid]
-            range_diffs = np.diff(np.unique(np.sort(local_range)))
-            range_diffs = range_diffs[range_diffs > 0.01]
-            range_step = float(np.median(range_diffs)) if len(range_diffs) else 3.0
-            # Scale angular distance to a 10 degree neighborhood and wrap 0/360.
-            rscale = max(float(q205_range_factor) * range_step, 0.1)
-            angles = bearing[valid] % 360.0
-            ranges = rng[valid]
-            values = radial_velocity[ix][valid]
-            angle_width = max(float(q205_bearing_width), 0.1)
-            coords = np.column_stack((ranges / rscale, angles / angle_width))
-            angle_wrap = 360.0 / angle_width
-            wrapped = np.vstack((coords + [0, -angle_wrap], coords, coords + [0, angle_wrap]))
-            tree = cKDTree(wrapped)
-            for j, point in enumerate(coords):
-                neighbors = tree.query_ball_point(point, float(q205_neighborhood_radius))
-                # Replicated wrap points represent the same original observation; deduplicate them.
-                original = np.unique(np.asarray(neighbors) % len(coords))
-                local = values[original]
-                if len(local) >= int(q205_min_neighbors) and abs(values[j] - np.median(local)) > spatial_difference:
-                    q205[ix[np.flatnonzero(valid)[j]]] = 4
-    else:
-        q205[:] = 2
+            q205[ix] = _radial_q205_flags(
+                sweep, radial_velocity[ix], q205_range_factor, q205_bearing_width, spatial_difference
+            )
+    elif len(out):
+        q205[:] = _radial_q205_flags(
+            out, radial_velocity, q205_range_factor, q205_bearing_width, spatial_difference
+        )
 
+    # HFRadarPy compares exact LOND/LATD coordinates against the specified
+    # preceding file. Missing coordinates in that file remain Not Evaluated.
     q206 = np.full(len(out), 2, dtype=int)
     history = previous.copy() if previous is not None and not previous.empty else pd.DataFrame()
-    if {"RNGE", "BEAR", "time_utc"}.issubset(out.columns):
+    if {"LOND", "LATD", "time_utc"}.issubset(out.columns):
         group_columns = [c for c in ("dataset_id", "time_utc") if c in out]
-        if "time_utc" not in group_columns:
-            group_columns.append("time_utc")
         for _, sweep in out.groupby(group_columns, sort=False):
             sweep_time = pd.Timestamp(sweep["time_utc"].iloc[0])
-            current_indexes = sweep.index.to_numpy()
+            candidates = []
             if not history.empty:
-                older = history[history.time_utc < sweep_time].copy()
-            else:
-                older = pd.DataFrame()
-            earlier_current = out[out.time_utc < sweep_time]
-            if "dataset_id" in out:
-                dataset_id = sweep["dataset_id"].iloc[0]
-                older = older[older.dataset_id == dataset_id] if "dataset_id" in older else older
-                earlier_current = earlier_current[earlier_current.dataset_id == dataset_id]
-            candidate_frames = [frame for frame in (older, earlier_current) if not frame.empty]
-            if not candidate_frames:
+                older = history[pd.to_datetime(history["time_utc"], utc=True) < sweep_time].copy()
+                if "dataset_id" in sweep and "dataset_id" in older:
+                    older = older[older["dataset_id"] == sweep["dataset_id"].iloc[0]]
+                candidates.append(older)
+            earlier = out[pd.to_datetime(out["time_utc"], utc=True) < sweep_time].copy()
+            if "dataset_id" in sweep and "dataset_id" in earlier:
+                earlier = earlier[earlier["dataset_id"] == sweep["dataset_id"].iloc[0]]
+            candidates.append(earlier)
+            candidates = [part for part in candidates if not part.empty]
+            if not candidates:
                 continue
-            candidates = pd.concat(candidate_frames, ignore_index=True)
-            if "site" in out and "site" in candidates:
-                candidates = candidates[candidates.site == sweep.site.iloc[0]]
-            if candidates.empty:
-                continue
-            prior_time = pd.to_datetime(candidates.time_utc, utc=True).max()
-            if (sweep_time - prior_time).total_seconds() > float(temporal_max_gap_minutes) * 60:
-                continue
-            old = candidates[pd.to_datetime(candidates.time_utc, utc=True) == prior_time].dropna(subset=["RNGE", "BEAR"])
-            current = sweep.dropna(subset=["RNGE", "BEAR"])
-            if old.empty or current.empty:
-                continue
-            # Match the same radial bin in both files. Unmatched coverage remains not evaluated.
-            current_rows = sweep.copy()
-            old_rows = old.copy()
-            current_rows["_current_index"] = current_rows.index
-            current_rows["_range_key"] = pd.to_numeric(current_rows["RNGE"], errors="coerce").round(4)
-            old_rows["_range_key"] = pd.to_numeric(old_rows["RNGE"], errors="coerce").round(4)
-            current_rows["_bearing_key"] = (pd.to_numeric(current_rows["BEAR"], errors="coerce") % 360.0).round(4)
-            old_rows["_bearing_key"] = (pd.to_numeric(old_rows["BEAR"], errors="coerce") % 360.0).round(4)
-            match_keys = ["_range_key", "_bearing_key"]
-            if "site" in current_rows and "site" in old_rows:
-                match_keys.insert(0, "site")
-            old_velocity_column = next((column for column in ("VELO", "speed_uv") if column in old_rows), None)
+            prior = pd.concat(candidates, ignore_index=True)
+            prior_time = pd.to_datetime(prior["time_utc"], utc=True).max()
+            prior = prior[pd.to_datetime(prior["time_utc"], utc=True) == prior_time]
+            if "site" in sweep and "site" in prior:
+                prior = prior[prior["site"] == sweep["site"].iloc[0]]
+            old_velocity_column = "VELO" if "VELO" in prior else ("speed_uv" if "speed_uv" in prior else None)
             if old_velocity_column is None:
                 continue
-            old_rows["_previous_velocity"] = pd.to_numeric(old_rows[old_velocity_column], errors="coerce")
-            old_rows = old_rows.dropna(subset=match_keys + ["_previous_velocity"]).drop_duplicates(match_keys, keep="last")
-            current_rows = current_rows.dropna(subset=match_keys)
-            matched = current_rows.merge(old_rows[match_keys + ["_previous_velocity"]], on=match_keys, how="inner", sort=False)
-            if matched.empty:
-                continue
-            current_ix = matched["_current_index"].to_numpy(dtype=int)
-            old_velocity = matched["_previous_velocity"].to_numpy(dtype=float)
+            old = prior[["LOND", "LATD", old_velocity_column]].drop_duplicates(["LOND", "LATD"], keep="last")
+            old = old.rename(columns={old_velocity_column: "_previous_velocity"})
+            current = sweep[["LOND", "LATD"]].copy()
+            current["_row_index"] = sweep.index
+            matched = current.merge(old, on=["LOND", "LATD"], how="left", sort=False)
+            current_ix = matched["_row_index"].to_numpy(dtype=int)
+            old_velocity = pd.to_numeric(matched["_previous_velocity"], errors="coerce").to_numpy(float)
             delta = np.abs(radial_velocity[current_ix] - old_velocity)
-            q206[current_ix] = np.where(delta >= temporal_fail, 4, np.where(delta >= temporal_warn, 3, 1))
-    out["Q201"] = 2  # The original LLUV file syntax cannot be validated from tabular ERDDAP rows.
+            available = np.isfinite(old_velocity)
+            # Match HFRadarPy's strict comparisons, including its boundary behavior.
+            local = np.ones(len(current_ix), dtype=int)
+            local[available & (delta > float(temporal_fail))] = 4
+            local[available & (delta < float(temporal_fail)) & (delta > float(temporal_warn))] = 3
+            q206[current_ix[available]] = local[available]
+    out["Q201"] = 2  # Source LLUV headers are unavailable in ERDDAP tableDAP.
     out["Q202"], out["Q203"], out["Q205"], out["Q206"] = q202, q203, q205, q206
     out["PRIM"] = _primary(q202, q203, q205, q206)
     return out

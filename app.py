@@ -106,19 +106,16 @@ with st.sidebar:
     qc_profile = st.selectbox("Regional QC preset", tuple(qc_presets), key="qc_profile")
     qc_defaults = qc_presets[qc_profile]
     qc_key = qc_keys[qc_profile]
-    st.caption("Presets set Q202 speed and Q205 spatial-difference thresholds. Q206 remains exploratory; bins absent from the prior radial file stay Not evaluated.")
+    st.caption("QC follows HFRadarPy flag behavior where ERDDAP fields allow. Q201 syntax and the default Q203 land mask cannot be evaluated from tableDAP rows.")
     with st.expander("Edit QC thresholds and neighborhood rules", expanded=False):
         high_speed = st.number_input("Q202 warning speed (cm/s)", min_value=0.0, value=qc_defaults["high_speed"], step=5.0, key=f"{qc_key}_high_speed")
         max_speed = st.number_input("Q202 failure speed (cm/s)", min_value=0.0, value=qc_defaults["max_speed"], step=5.0, key=f"{qc_key}_max_speed")
         q203_invalid_mask = st.number_input("Q203 invalid VFLG bit mask", min_value=0, value=128, step=1)
         spatial_difference = st.number_input("Q205 spatial difference (cm/s)", min_value=0.0, value=qc_defaults["spatial_difference"], step=1.0, key=f"{qc_key}_spatial_difference")
-        q205_range_factor = st.number_input("Q205 range-neighborhood factor", min_value=0.1, value=2.1, step=0.1)
-        q205_bearing_width = st.number_input("Q205 bearing-neighborhood width (degrees)", min_value=0.1, value=10.0, step=1.0)
-        q205_neighborhood_radius = st.number_input("Q205 normalized neighborhood radius", min_value=0.1, value=1.0, step=0.1)
-        q205_min_neighbors = st.number_input("Q205 minimum neighborhood points", min_value=2, value=3, step=1)
+        q205_range_factor = st.number_input("Q205 range-cell limit", min_value=0.0, value=2.1, step=0.1)
+        q205_bearing_width = st.number_input("Q205 angular limit (degrees)", min_value=0.0, value=10.0, step=1.0)
         temporal_warn = st.number_input("Q206 warning difference (cm/s)", min_value=0.0, value=36.0, step=1.0)
         temporal_fail = st.number_input("Q206 failure difference (cm/s)", min_value=0.0, value=54.0, step=1.0)
-        temporal_max_gap = st.number_input("Q206 maximum comparison gap (minutes)", min_value=1.0, value=90.0, step=5.0)
     vector_settings = {}
     if workflow == "Hourly total vectors":
         st.header("Vector parameters")
@@ -131,7 +128,7 @@ with st.sidebar:
         vector_profile = st.selectbox("Vector settings preset", tuple(vector_presets), key="vector_profile")
         vector_defaults = vector_presets[vector_profile]
         vector_key = vector_keys[vector_profile]
-        st.caption("IOOS HFRNet USEGC parameters. This app uses its own exploratory grid placement, so results may differ from NOAA’s published grid.")
+        st.caption("IOOS HFRNet USEGC input parameters. Total vectors use this app’s exploratory grid placement and time pooling, so they are not an exact HFRadarPy/HFRNet product reproduction.")
         with st.expander("Edit vector and input settings", expanded=False):
             vector_settings["spacing_km"] = st.number_input("Vector grid spacing (km)", min_value=0.5, value=vector_defaults["spacing_km"], step=0.5, key=f"{vector_key}_spacing_km")
             vector_settings["search_radius_km"] = st.number_input("Radial search radius (km)", min_value=0.5, value=vector_defaults["search_radius_km"], step=0.5, key=f"{vector_key}_search_radius_km")
@@ -161,9 +158,6 @@ qc_settings = {
     "q203_invalid_mask": int(q203_invalid_mask),
     "q205_range_factor": q205_range_factor,
     "q205_bearing_width": q205_bearing_width,
-    "q205_neighborhood_radius": q205_neighborhood_radius,
-    "q205_min_neighbors": int(q205_min_neighbors),
-    "temporal_max_gap_minutes": temporal_max_gap,
 }
 
 if workflow == "Individual radial QC":
@@ -182,11 +176,11 @@ if workflow == "Individual radial QC":
         selected_date = st.date_input("UTC date", value=datetime.now(UTC).date())
         lookup = st.button("Find available radial file times", type="primary", use_container_width=True)
 
-    selected_key = (workflow, selected_dataset, selected_date.isoformat(), float(temporal_max_gap))
+    selected_key = (workflow, selected_dataset, selected_date.isoformat())
     if lookup:
         start = datetime.combine(selected_date, time.min, tzinfo=UTC)
         end = start + timedelta(days=1)
-        lookup_start = start - timedelta(minutes=float(temporal_max_gap))
+        lookup_start = start - timedelta(days=7)
         try:
             with st.spinner("Looking up available timestamps, including Q206 history…"):
                 lookup_times = get_times(selected_dataset, lookup_start.isoformat(), end.isoformat())
@@ -258,7 +252,7 @@ else:
 
     center = datetime.combine(vector_date, vector_time, tzinfo=UTC)
     left, right = center - timedelta(minutes=30), center + timedelta(minutes=30)
-    lookup_start, lookup_end = center - timedelta(minutes=90), center + timedelta(minutes=30, seconds=1)
+    lookup_start, lookup_end = center - timedelta(days=7), center + timedelta(minutes=30, seconds=1)
     vector_key = (workflow, tuple(selected_datasets), center.isoformat())
     if vector_lookup:
         if len(selected_datasets) < 2:
