@@ -130,29 +130,6 @@ with st.sidebar:
     )
     radial_arrow_minutes = st.slider("Radial arrow length scale", 1, 120, 60)
 
-    st.header("QC parameters")
-    qc_presets = {
-        "Gulf Stream QC": {"high_speed": 250.0, "max_speed": 250.0, "spatial_difference": 50.0},
-        "Shelf water QC": {"high_speed": 150.0, "max_speed": 150.0, "spatial_difference": 30.0},
-        "Custom": {"high_speed": 150.0, "max_speed": 250.0, "spatial_difference": 30.0},
-    }
-    qc_keys = {"Gulf Stream QC": "gulf_stream", "Shelf water QC": "shelf_water", "Custom": "custom"}
-    qc_profile = st.selectbox("Regional QC preset", tuple(qc_presets), key="qc_profile")
-    qc_defaults = qc_presets[qc_profile]
-    qc_key = qc_keys[qc_profile]
-    st.caption("Q202, Q203, Q206, and PRIM follow HFRadarPy behavior where ERDDAP fields allow. Q205 uses HFRadarPy radial-bin logic when angular-resolution metadata is available and falls back to the app’s KD-tree neighborhood approximation when it is absent. Q201 syntax and the default Q203 land mask also require source-file information. Q206 nearest-neighbor matching is optional and off by default.")
-    with st.expander("Edit QC thresholds and neighborhood rules", expanded=False):
-        high_speed = st.number_input("Q202 warning speed (cm/s)", min_value=0.0, value=qc_defaults["high_speed"], step=5.0, key=f"{qc_key}_high_speed")
-        max_speed = st.number_input("Q202 failure speed (cm/s)", min_value=0.0, value=qc_defaults["max_speed"], step=5.0, key=f"{qc_key}_max_speed")
-        spatial_difference = st.number_input("Q205 spatial difference (cm/s)", min_value=0.0, value=qc_defaults["spatial_difference"], step=1.0, key=f"{qc_key}_spatial_difference")
-        q205_range_factor = st.number_input("Q205 range-cell limit", min_value=0.0, value=2.1, step=0.1)
-        q205_bearing_width = st.number_input("Q205 angular limit (degrees)", min_value=0.0, value=10.0, step=1.0)
-        q205_neighborhood_radius = st.number_input("Q205 normalized neighborhood radius", min_value=0.1, value=1.0, step=0.1)
-        q205_min_neighbors = st.number_input("Q205 minimum neighborhood points", min_value=2, value=3, step=1)
-        temporal_warn = st.number_input("Q206 warning difference (cm/s)", min_value=0.0, value=36.0, step=1.0)
-        temporal_fail = st.number_input("Q206 failure difference (cm/s)", min_value=0.0, value=54.0, step=1.0)
-        temporal_max_gap = st.number_input("Q206 maximum prior-file age (minutes)", min_value=1.0, value=90.0, step=5.0)
-        q206_nearest_neighbor = st.checkbox("Use nearest-neighbor matching for Q206", value=False, help="Matches each current radial bin to the nearest range/bearing bin in the latest prior file, without a maximum spatial distance. This can evaluate coverage changes that exact HFRadarPy coordinate matching leaves Not Evaluated.")
     vector_settings = {}
     if workflow == "Hourly total vectors":
         st.header("Vector parameters")
@@ -178,6 +155,31 @@ with st.sidebar:
             vector_settings["show_angles"] = st.checkbox("Show radial crossing angles", value=False)
             vector_settings["angle_proximity_km"] = st.number_input("Crossing-angle match distance (km)", min_value=0.5, value=5.0, step=0.5)
             vector_settings["vector_arrow_minutes"] = st.slider("Total-vector arrow length scale", 1, 120, 60)
+
+    st.header("QC parameters")
+    qc_presets = {
+        "Gulf Stream QC": {"high_speed": 250.0, "max_speed": 250.0, "spatial_difference": 50.0},
+        "Shelf water QC": {"high_speed": 150.0, "max_speed": 150.0, "spatial_difference": 30.0},
+        "Custom": {"high_speed": 150.0, "max_speed": 250.0, "spatial_difference": 30.0},
+    }
+    qc_keys = {"Gulf Stream QC": "gulf_stream", "Shelf water QC": "shelf_water", "Custom": "custom"}
+    qc_profile = st.selectbox("Regional QC preset", tuple(qc_presets), key="qc_profile")
+    qc_defaults = qc_presets[qc_profile]
+    qc_key = qc_keys[qc_profile]
+    st.caption("Q202, Q203, Q206, and PRIM follow HFRadarPy behavior where ERDDAP fields allow. Q205 uses HFRadarPy radial-bin logic when angular-resolution metadata is available and falls back to the app’s KD-tree neighborhood approximation when it is absent. Q201 syntax and the default Q203 land mask also require source-file information. Q206 nearest-neighbor matching is optional and off by default.")
+    with st.expander("Edit QC thresholds and neighborhood rules", expanded=False):
+        high_speed = st.number_input("Q202 warning speed (cm/s)", min_value=0.0, value=qc_defaults["high_speed"], step=5.0, key=f"{qc_key}_high_speed")
+        max_speed = st.number_input("Q202 failure speed (cm/s)", min_value=0.0, value=qc_defaults["max_speed"], step=5.0, key=f"{qc_key}_max_speed")
+        spatial_difference = st.number_input("Q205 spatial difference (cm/s)", min_value=0.0, value=qc_defaults["spatial_difference"], step=1.0, key=f"{qc_key}_spatial_difference")
+        q205_range_factor = st.number_input("Q205 range-cell limit", min_value=0.0, value=2.1, step=0.1)
+        q205_bearing_width = st.number_input("Q205 angular limit (degrees)", min_value=0.0, value=10.0, step=1.0)
+        q205_neighborhood_radius = st.number_input("Q205 normalized neighborhood radius", min_value=0.1, value=1.0, step=0.1)
+        q205_min_neighbors = st.number_input("Q205 minimum neighborhood points", min_value=2, value=3, step=1)
+        temporal_warn = st.number_input("Q206 warning difference (cm/s)", min_value=0.0, value=36.0, step=1.0)
+        temporal_fail = st.number_input("Q206 failure difference (cm/s)", min_value=0.0, value=54.0, step=1.0)
+        temporal_max_gap = st.number_input("Q206 maximum prior-file age (minutes)", min_value=1.0, value=90.0, step=5.0)
+        q206_nearest_neighbor = st.checkbox("Use nearest-neighbor matching for Q206", value=False, help="Matches each current radial bin to the nearest range/bearing bin in the latest prior file, without a maximum spatial distance. This can evaluate coverage changes that exact HFRadarPy coordinate matching leaves Not Evaluated.")
+
 
 if high_speed > max_speed:
     st.error("Q202 warning speed must not exceed its failure speed.")
