@@ -329,16 +329,10 @@ else:
     if vector_settings["show_angles"]:
         add_crossing_angles(fig, qc, vector_settings["angle_proximity_km"])
 
-    vector_inputs = []
-    excluded_primary_fail_count = 0
-    for _, group in qc.groupby("dataset_id"):
-        if vector_settings["exclude_primary_fails"]:
-            excluded_primary_fail_count += int((group.PRIM == 4).sum())
-            selected_group = group[group.PRIM != 4]
-        else:
-            selected_group = group
-        if not selected_group.empty:
-            vector_inputs.append(selected_group)
+    # Filter source observations before grouping or invoking the vector solver.
+    excluded_primary_fail_count = int((qc.PRIM == 4).sum()) if vector_settings["exclude_primary_fails"] else 0
+    vector_source = qc.loc[qc.PRIM != 4].copy() if vector_settings["exclude_primary_fails"] else qc
+    vector_inputs = [group.copy() for _, group in vector_source.groupby("dataset_id") if not group.empty]
     if vector_settings["exclude_primary_fails"]:
         st.caption(f"Excluded {excluded_primary_fail_count:,} PRIMARY-fail radial observations before vector estimation. Vectors remain only where the remaining observations meet the count and geometry settings.")
     vectors = combine_uwls(

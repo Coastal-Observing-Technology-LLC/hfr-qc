@@ -116,14 +116,17 @@ def _radial_q205_flags(sweep, velocity, range_cell_limit, angular_limit, current
     try:
         ranges = pd.to_numeric(sweep["RNGE"], errors="coerce").to_numpy(float)
         bearings = pd.to_numeric(sweep["BEAR"], errors="coerce").to_numpy(float)
-        # ERDDAP tableDAP omits the radial header's AngularResolution; use
-        # the smallest positive observed bearing step as HFRadarPy's fallback.
-        unique_bearings = np.unique(bearings[np.isfinite(bearings)])
+        # ERDDAP omits AngularResolution. Infer its nominal step robustly from
+        # rounded observations; raw floating-point noise must not create a huge grid.
+        unique_bearings = np.unique(np.round(bearings[np.isfinite(bearings)], 3))
         steps = np.diff(np.sort(unique_bearings))
-        steps = steps[steps > 1e-6]
+        steps = np.round(steps[steps > 0.01], 2)
         if not len(steps):
             raise ValueError("bearing resolution unavailable")
-        bearing_step = float(np.min(steps))
+        step_counts = pd.Series(steps).value_counts()
+        bearing_step = float(step_counts[step_counts == step_counts.max()].index.min())
+        if bearing_step <= 0 or 360.0 / bearing_step > 1440:
+            raise ValueError("inferred bearing resolution is implausibly fine")
         range_limit = int(round(float(range_cell_limit)))
         bearing_limit = int(float(angular_limit) / bearing_step)
         if range_limit < 0 or bearing_limit < 0:
@@ -145,10 +148,12 @@ def _radial_q205_flags(sweep, velocity, range_cell_limit, angular_limit, current
         bearing_adjustment = np.mod(np.nanmin(bearings), bearing_step)
         bearing_cells = (((bearings - bearing_adjustment) / bearing_step) - 1).astype(int)
         range_cells = np.rint(range_cells).astype(int)
-        bearing_count = max(int(round(360.0 / bearing_step)), int(np.max(bearing_cells)) + 1)
+        bearing_count = int(round(360.0 / bearing_step))
         range_count = int(np.max(range_cells)) + 1
-        if bearing_count <= 0 or range_count <= 0 or np.any(range_cells < 0):
+        if range_count <= 0 or np.any(range_cells < 0):
             raise ValueError("invalid radial cell indices")
+        if bearing_count * range_count > 2_000_000:
+            raise ValueError("inferred Q205 grid is too large to evaluate safely")
 
         radial_grid = np.full((bearing_count, range_count), np.nan, dtype=float)
         index_grid = np.full((bearing_count, range_count), -1, dtype=int)
@@ -156,17 +161,23 @@ def _radial_q205_flags(sweep, velocity, range_cell_limit, angular_limit, current
             radial_grid[bearing_cell, range_cell] = velocity[row_index]
             index_grid[bearing_cell, range_cell] = row_index
 
-        for bearing_cell in range(bearing_count):
-            bearing_indexes = np.arange(bearing_cell - bearing_limit, bearing_cell + bearing_limit + 1) % bearing_count
-            for range_cell in range(range_count):
-                range_indexes = np.arange(max(0, range_cell - range_limit), min(range_count, range_cell + range_limit + 1))
-                neighborhood = radial_grid[np.ix_(bearing_indexes, range_indexes)]
-                median = np.nanmedian(neighborhood) if np.isfinite(neighborhood).any() else np.nan
-                row_index = index_grid[bearing_cell, range_cell]
-                if row_index >= 0 and np.isfinite(median):
-                    difference = abs(velocity[row_index] - median)
-                    if difference > float(current_difference):
-                        flags[row_index] = 4
+        # HFRadarPy's loop only produces a result for occupied radial bins.
+        # Iterate those bins directly instead of scanning every empty grid cell.
+        for bearing_cell, range_cell in np.argwhere(index_grid >= 0):
+            bearing_indexes = np.arange(
+                bearing_cell - bearing_limit, bearing_cell + bearing_limit + 1
+            ) % bearing_count
+            range_indexes = np.arange(
+                max(0, range_cell - range_limit),
+                min(range_count, range_cell + range_limit + 1),
+            )
+            neighborhood = radial_grid[np.ix_(bearing_indexes, range_indexes)]
+            median = np.nanmedian(neighborhood) if np.isfinite(neighborhood).any() else np.nan
+            row_index = index_grid[bearing_cell, range_cell]
+            if np.isfinite(median):
+                difference = abs(velocity[row_index] - median)
+                if difference > float(current_difference):
+                    flags[row_index] = 4
         return flags
     except Exception:
         # HFRadarPy marks the test Not Evaluated when its spatial test cannot run.
