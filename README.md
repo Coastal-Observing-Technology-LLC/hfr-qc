@@ -55,3 +55,7 @@ Q201 cannot be evaluated because ERDDAP tableDAP rows do not include the source 
 
 Put `app.py`, `ioos_erddap_radial_viewer.py`, and `requirements.txt` at the root of a GitHub repository. Deploy `app.py` as the entrypoint from Community Cloud. The server needs outbound HTTPS access to `hfradar.ioos.us`. Streamlit Community Cloud handles the runtime and web server; no separate VM or domain is required for an initial public trial.
 
+## Credits
+
+- [NOAA IOOS HFRNet](https://github.com/ioos/hfrnet-rtv) for the published HFRNet vector-processing parameters used by the USEGC presets.
+- [HFRadarPy](https://github.com/rowg/HFRadarPy) for the HF-radar processing library and examples informing this viewer.

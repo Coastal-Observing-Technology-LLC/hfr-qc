@@ -26,7 +26,8 @@ logo_path = "COTECH_Logo1_darkmode.png" if st.context.theme.type == "dark" else 
 st.image(logo_path, width=260)
 st.title("SECOORA Radial QC and Total Vectors")
 st.caption("Inspect QC on individual radial sweeps or combine selected radars into hourly total vectors.")
-st.link_button("Open QC Google Sheet", "https://docs.google.com/spreadsheets/d/1XlhNMHv6NbnEEtRKtrVXPgJMc1JOT6fPjAafTE-cyjI/edit?usp=sharing")
+st.link_button("Open SECOORA HFF QC archive Google Sheet", "https://docs.google.com/spreadsheets/d/1XlhNMHv6NbnEEtRKtrVXPgJMc1JOT6fPjAafTE-cyjI/edit?usp=sharing")
+st.caption('Credits: [NOAA IOOS HFRNet](https://github.com/ioos/hfrnet-rtv) · [HFRadarPy](https://github.com/rowg/HFRadarPy)')
 
 
 @st.cache_data(ttl=900, show_spinner=False)
