@@ -307,7 +307,7 @@ else:
                         if not prior.empty:
                             previous_frames.append(prior)
                     except Exception as exc:
-                        download_errors.append(f"{dataset_id} preceding sweep: {exc}")
+                        download_errors.append(f"{dataset_id} preceding radial file: {exc}")
     if download_errors:
         with st.expander("Some radial downloads failed"):
             for message in download_errors:
