@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from base64 import b64decode
 from datetime import date, datetime, time, timedelta, timezone
+from io import BytesIO
+from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -22,7 +25,11 @@ FLAG_LABELS = {1: "Pass", 2: "Not evaluated", 3: "Suspect", 4: "Fail"}
 FLAG_COLORS = {"Pass": "#2ca25f", "Not evaluated": "#969696", "Suspect": "#f0ad00", "Fail": "#d73027"}
 
 st.set_page_config(page_title="SECOORA Radial QC Viewer (experimental)", layout="wide")
-logo_path = "COTECH_Logo1_darkmode.png" if st.context.theme.type == "dark" else "COTECH_Logo1_trans.png"
+logo_image = (
+    BytesIO(b64decode(Path("COTECH_Logo1_darkmode3.png.b64").read_text()))
+    if st.context.theme.type == "dark"
+    else "COTECH_Logo1_trans.png"
+)
 st.markdown(
     """
     <style>
@@ -40,7 +47,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.image(logo_path, width=420)
+st.image(logo_image, width=420)
 st.title("SECOORA Radial QC and Total Vectors (experimental)")
 st.caption("Inspect QC on individual radial files and combine selected radars into hourly total vectors.")
 st.link_button("Open SECOORA HFR QC archive Google Sheet", "https://docs.google.com/spreadsheets/d/1XlhNMHv6NbnEEtRKtrVXPgJMc1JOT6fPjAafTE-cyjI/edit?usp=sharing")
