@@ -110,7 +110,6 @@ with st.sidebar:
     with st.expander("Edit QC thresholds and neighborhood rules", expanded=False):
         high_speed = st.number_input("Q202 warning speed (cm/s)", min_value=0.0, value=qc_defaults["high_speed"], step=5.0, key=f"{qc_key}_high_speed")
         max_speed = st.number_input("Q202 failure speed (cm/s)", min_value=0.0, value=qc_defaults["max_speed"], step=5.0, key=f"{qc_key}_max_speed")
-        q203_invalid_mask = st.number_input("Q203 invalid VFLG bit mask", min_value=0, value=128, step=1)
         spatial_difference = st.number_input("Q205 spatial difference (cm/s)", min_value=0.0, value=qc_defaults["spatial_difference"], step=1.0, key=f"{qc_key}_spatial_difference")
         q205_range_factor = st.number_input("Q205 range-cell limit", min_value=0.0, value=2.1, step=0.1)
         q205_bearing_width = st.number_input("Q205 angular limit (degrees)", min_value=0.0, value=10.0, step=1.0)
@@ -155,7 +154,7 @@ qc_settings = {
     "spatial_difference": spatial_difference,
     "temporal_warn": temporal_warn,
     "temporal_fail": temporal_fail,
-    "q203_invalid_mask": int(q203_invalid_mask),
+    "q203_invalid_mask": 128,
     "q205_range_factor": q205_range_factor,
     "q205_bearing_width": q205_bearing_width,
 }
@@ -331,10 +330,17 @@ else:
         add_crossing_angles(fig, qc, vector_settings["angle_proximity_km"])
 
     vector_inputs = []
+    excluded_primary_fail_count = 0
     for _, group in qc.groupby("dataset_id"):
-        selected_group = group[group.PRIM != 4] if vector_settings["exclude_primary_fails"] else group
+        if vector_settings["exclude_primary_fails"]:
+            excluded_primary_fail_count += int((group.PRIM == 4).sum())
+            selected_group = group[group.PRIM != 4]
+        else:
+            selected_group = group
         if not selected_group.empty:
             vector_inputs.append(selected_group)
+    if vector_settings["exclude_primary_fails"]:
+        st.caption(f"Excluded {excluded_primary_fail_count:,} PRIMARY-fail radial observations before vector estimation. Vectors remain only where the remaining observations meet the count and geometry settings.")
     vectors = combine_uwls(
         vector_inputs,
         spacing_km=vector_settings["spacing_km"],
