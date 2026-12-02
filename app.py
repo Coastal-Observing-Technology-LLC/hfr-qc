@@ -25,7 +25,7 @@ st.set_page_config(page_title="SECOORA Radial QC Viewer (experimental)", layout=
 logo_path = "COTECH_Logo1_darkmode.png" if st.context.theme.type == "dark" else "COTECH_Logo1_trans.png"
 st.image(logo_path, width=260)
 st.title("SECOORA Radial QC and Total Vectors (experimental)")
-st.caption("Inspect QC on individual radial sweeps or combine selected radars into hourly total vectors.")
+st.caption("Inspect QC on individual radial files or combine selected radars into hourly total vectors.")
 st.link_button("Open SECOORA HFR QC archive Google Sheet", "https://docs.google.com/spreadsheets/d/1XlhNMHv6NbnEEtRKtrVXPgJMc1JOT6fPjAafTE-cyjI/edit?usp=sharing")
 st.caption('Credits: [NOAA IOOS HFRNet](https://github.com/ioos/hfrnet-rtv) · [HFRadarPy](https://github.com/rowg/HFRadarPy)')
 
@@ -167,7 +167,7 @@ qc_settings = {
 }
 
 if workflow == "Individual radial QC":
-    st.subheader("Inspect one radial sweep")
+    st.subheader("Inspect one radial file")
     with st.sidebar:
         st.header("Select radial")
         selected_site = st.selectbox("Operator", SITE_CODES)
@@ -180,7 +180,7 @@ if workflow == "Individual radial QC":
             format_func=lambda value: dataset_label(site_datasets.loc[site_datasets.datasetid == value].iloc[0]),
         )
         selected_date = st.date_input("UTC date", value=datetime.now(UTC).date())
-        lookup = st.button("Find available sweep times", type="primary", use_container_width=True)
+        lookup = st.button("Find available radial file times", type="primary", use_container_width=True)
 
     selected_key = (workflow, selected_dataset, selected_date.isoformat())
     if lookup:
@@ -192,32 +192,32 @@ if workflow == "Individual radial QC":
             st.session_state["lookup_key"] = selected_key
             st.session_state["available_times"] = times
         except Exception as exc:
-            st.error(f"Could not look up sweep times: {exc}")
+            st.error(f"Could not look up radial file times: {exc}")
             st.session_state.pop("lookup_key", None)
             st.session_state.pop("available_times", None)
 
     if st.session_state.get("lookup_key") != selected_key:
-        st.info("Choose a radar and UTC date, then find its available sweep times.")
+        st.info("Choose a radar and UTC date, then find its available radial file times.")
         st.stop()
     times = st.session_state.get("available_times", [])
     if not times:
-        st.warning("No sweeps were found for that radar and date.")
+        st.warning("No radial files were found for that radar and date.")
         st.stop()
 
     selected_time = st.selectbox(
-        "Available sweep time (UTC)", list(reversed(times)),
+        "Available radial file time (UTC)", list(reversed(times)),
         format_func=lambda value: value.strftime("%Y-%m-%d %H:%M:%S UTC"),
     )
     previous_times = [value for value in times if value < selected_time]
     try:
-        with st.spinner("Fetching the selected radial sweep…"):
+        with st.spinner("Fetching the selected radial file…"):
             current = get_sweep(selected_dataset, selected_time.isoformat())
         previous = None
         if qc_column in ("PRIM", "Q206") and previous_times:
-            with st.spinner("Fetching the preceding sweep for Q206…"):
+            with st.spinner("Fetching the preceding radial file for Q206…"):
                 previous = get_sweep(selected_dataset, max(previous_times).isoformat())
     except Exception as exc:
-        st.error(f"Could not fetch the selected sweep: {exc}")
+        st.error(f"Could not fetch the selected radial file: {exc}")
         st.stop()
     qc = evaluate(current, previous, qc_settings)
     counts = qc[qc_column].map(FLAG_LABELS).value_counts()
@@ -230,7 +230,7 @@ if workflow == "Individual radial QC":
         use_container_width=True,
     )
     st.download_button(
-        "Download this sweep with QC flags (CSV)", qc.to_csv(index=False).encode("utf-8"),
+        "Download this radial file with QC flags (CSV)", qc.to_csv(index=False).encode("utf-8"),
         file_name=f"{selected_dataset}_{selected_time.strftime('%Y%m%dT%H%M%SZ')}_qc.csv".replace("/", "_"),
         mime="text/csv",
     )
@@ -283,14 +283,14 @@ else:
         for dataset_id in selected_datasets
     }
     if not any(available_by_dataset.values()):
-        st.warning("No radial sweeps were found in the selected one-hour window. Try another center hour.")
+        st.warning("No radial files were found in the selected one-hour window. Try another center hour.")
         st.stop()
 
-    st.write(f"**UTC window:** {left:%Y-%m-%d %H:%M} through {right:%H:%M} · Looking up radial sweeps without downloading their data first.")
+    st.write(f"**UTC window:** {left:%Y-%m-%d %H:%M} through {right:%H:%M} · Looking up radial file times without downloading the data first.")
     radial_frames, previous_frames = [], []
     download_errors = []
     need_previous = qc_column in ("PRIM", "Q206") or vector_settings["exclude_primary_fails"]
-    with st.spinner("Fetching only the selected-hour sweeps…"):
+    with st.spinner("Fetching only the selected-hour radial files…"):
         for dataset_id in selected_datasets:
             for sweep_time in available_by_dataset.get(dataset_id, []):
                 try:
@@ -321,7 +321,7 @@ else:
     qc = evaluate(radial_data, previous_data, qc_settings)
     summary = qc.groupby(["dataset_id", qc_column]).size().rename("observations").reset_index()
     summary["percent"] = (summary.observations / summary.groupby("dataset_id").observations.transform("sum") * 100).round(1)
-    st.write(f"Fetched {len(radial_frames)} selected sweeps across {qc.dataset_id.nunique()} radar datasets; {len(qc):,} radial observations were QC checked.")
+    st.write(f"Fetched {len(radial_frames)} selected radial files across {qc.dataset_id.nunique()} radar datasets; {len(qc):,} radial observations were QC checked.")
     st.dataframe(summary, use_container_width=True, hide_index=True)
 
     fig = plot_radial_qc_arrows(qc, qc_column=qc_column, scale_minutes=radial_arrow_minutes)
