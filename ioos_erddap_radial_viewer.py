@@ -105,7 +105,7 @@ def _primary(*columns):
     # QARTOD primary flag: fail dominates suspect; then not evaluated; else pass.
     return np.where(np.any(values == 4, axis=1), 4,
            np.where(np.any(values == 3, axis=1), 3,
-           np.where(np.any(values == 2, axis=1), 2, 1)))
+           np.where(np.all(values == 2, axis=1), 2, 1)))
 
 
 def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,

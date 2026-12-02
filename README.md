@@ -35,6 +35,7 @@ The QC settings are shared by both workflows:
 - Q203 invalid VFLG bit mask
 - Q205 velocity difference, range and bearing neighborhood scales, neighborhood radius, and minimum neighbors
 - Q206 warning and failure velocity differences and maximum time gap
+- PRIM flag codes: 1 = Pass · 2 = Not evaluated · 3 = Suspect · 4 = Fail
 
 Total-vector controls include grid spacing, radial search radius, radial and total speed limits, minimum contributing observations, minimum radar count, maximum HDOP, fail-radial exclusion, crossing-angle overlay and proximity, and separate radial/vector arrow scales.
 

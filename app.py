@@ -224,6 +224,8 @@ if workflow == "Individual radial QC":
     metric_cols = st.columns(4)
     for col, label in zip(metric_cols, ("Pass", "Not evaluated", "Suspect", "Fail")):
         col.metric(label, int(counts.get(label, 0)))
+    if qc_column == "PRIM":
+        st.caption("PRIM flag codes: 1 = Pass · 2 = Not evaluated · 3 = Suspect · 4 = Fail")
     st.caption(f"{selected_dataset} · {len(qc):,} radial observations · {selected_time.strftime('%Y-%m-%d %H:%M:%S UTC')}")
     st.plotly_chart(
         plot_radial_qc_arrows(qc, qc_column=qc_column, scale_minutes=radial_arrow_minutes),
@@ -322,6 +324,8 @@ else:
     summary = qc.groupby(["dataset_id", qc_column]).size().rename("observations").reset_index()
     summary["percent"] = (summary.observations / summary.groupby("dataset_id").observations.transform("sum") * 100).round(1)
     st.write(f"Fetched {len(radial_frames)} selected radial files across {qc.dataset_id.nunique()} radar datasets; {len(qc):,} radial observations were QC checked.")
+    if qc_column == "PRIM":
+        st.caption("PRIM flag codes: 1 = Pass · 2 = Not evaluated · 3 = Suspect · 4 = Fail")
     st.dataframe(summary, use_container_width=True, hide_index=True)
 
     fig = plot_radial_qc_arrows(qc, qc_column=qc_column, scale_minutes=radial_arrow_minutes)
