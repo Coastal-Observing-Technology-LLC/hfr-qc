@@ -1,0 +1,341 @@
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta, timezone
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from ioos_erddap_radial_viewer import (
+    combine_uwls,
+    crossing_angle_points,
+    discover_radial_datasets,
+    discover_sweep_times,
+    evaluate_radial_qc,
+    fetch_radials,
+    plot_radial_qc_arrows,
+)
+
+UTC = timezone.utc
+SITE_CODES = ("FIT", "FAU", "UM", "USF")
+FLAG_LABELS = {1: "Pass", 2: "Not evaluated", 3: "Suspect", 4: "Fail"}
+FLAG_COLORS = {"Pass": "#2ca25f", "Not evaluated": "#969696", "Suspect": "#f0ad00", "Fail": "#d73027"}
+
+st.set_page_config(page_title="SECOORA Radial QC Viewer", layout="wide")
+st.title("SECOORA Radial QC and Total Vectors")
+st.caption("Inspect QC on individual radial sweeps or combine selected radars into hourly total vectors.")
+
+
+@st.cache_data(ttl=900, show_spinner=False)
+def get_datasets() -> pd.DataFrame:
+    return discover_radial_datasets(SITE_CODES)
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_times(dataset_id: str, start_iso: str, end_iso: str) -> list[pd.Timestamp]:
+    return discover_sweep_times(dataset_id, pd.Timestamp(start_iso), pd.Timestamp(end_iso))
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def get_sweep(dataset_id: str, timestamp_iso: str) -> pd.DataFrame:
+    sweep_time = pd.Timestamp(timestamp_iso)
+    return fetch_radials(dataset_id, sweep_time, sweep_time)
+
+
+def dataset_site_code(dataset_id: str) -> str:
+    prefix = dataset_id.split("_", 1)[0].upper()
+    return "UM" if prefix == "UMIAMI" else prefix
+
+
+def dataset_label(row) -> str:
+    return f"{row['datasetid']} · {row['title']}"
+
+
+def discover_datasets():
+    try:
+        result = get_datasets().copy()
+    except Exception as exc:
+        st.error(f"Could not load the IOOS ERDDAP catalog: {exc}")
+        st.stop()
+    result["site_code"] = result.datasetid.map(dataset_site_code)
+    return result[result.site_code.isin(SITE_CODES)].reset_index(drop=True)
+
+
+def evaluate(data: pd.DataFrame, previous: pd.DataFrame | None, settings: dict) -> pd.DataFrame:
+    return evaluate_radial_qc(data, previous=previous, **settings)
+
+
+def add_crossing_angles(fig, data: pd.DataFrame, proximity_km: float):
+    points = crossing_angle_points(
+        [group for _, group in data.groupby("dataset_id")],
+        proximity_km=proximity_km,
+    )
+    if points.empty:
+        return
+    fig.add_trace(go.Scattermap(
+        lon=points.lon, lat=points.lat, mode="markers",
+        marker={"size": 7, "color": points.angle, "colorscale": "Turbo", "cmin": 0,
+                 "cmax": 90, "showscale": True, "colorbar": {"title": "Crossing angle°"}},
+        name="Radial crossing angle", customdata=points[["angle", "dataset_a", "dataset_b"]],
+        hovertemplate="Crossing angle: %{customdata[0]:.1f}°<br>%{customdata[1]} / %{customdata[2]}<extra></extra>",
+    ))
+
+
+datasets = discover_datasets()
+if datasets.empty:
+    st.error("No radial datasets were found for FIT, FAU, UM/UMiami, or USF.")
+    st.stop()
+
+with st.sidebar:
+    st.header("Workflow")
+    workflow = st.radio("Choose view", ("Individual radial QC", "Hourly total vectors"))
+    qc_column = st.selectbox("Color radial arrows by", ("PRIM", "Q202", "Q203", "Q205", "Q206"))
+    radial_arrow_minutes = st.slider("Radial arrow length scale (minutes)", 1, 60, 12)
+
+    st.header("QC parameters")
+    with st.expander("Edit QC thresholds and neighborhood rules", expanded=False):
+        high_speed = st.number_input("Q202 warning speed (cm/s)", min_value=0.0, value=150.0, step=5.0)
+        max_speed = st.number_input("Q202 failure speed (cm/s)", min_value=0.0, value=250.0, step=5.0)
+        q203_invalid_mask = st.number_input("Q203 invalid VFLG bit mask", min_value=0, value=128, step=1)
+        spatial_difference = st.number_input("Q205 spatial difference (cm/s)", min_value=0.0, value=30.0, step=1.0)
+        q205_range_factor = st.number_input("Q205 range-neighborhood factor", min_value=0.1, value=2.1, step=0.1)
+        q205_bearing_width = st.number_input("Q205 bearing-neighborhood width (degrees)", min_value=0.1, value=10.0, step=1.0)
+        q205_neighborhood_radius = st.number_input("Q205 normalized neighborhood radius", min_value=0.1, value=1.0, step=0.1)
+        q205_min_neighbors = st.number_input("Q205 minimum neighborhood points", min_value=2, value=3, step=1)
+        temporal_warn = st.number_input("Q206 warning difference (cm/s)", min_value=0.0, value=36.0, step=1.0)
+        temporal_fail = st.number_input("Q206 failure difference (cm/s)", min_value=0.0, value=54.0, step=1.0)
+        temporal_max_gap = st.number_input("Q206 maximum comparison gap (minutes)", min_value=1.0, value=90.0, step=5.0)
+
+    vector_settings = {}
+    if workflow == "Hourly total vectors":
+        st.header("Vector parameters")
+        with st.expander("Edit vector and input settings", expanded=False):
+            vector_settings["spacing_km"] = st.number_input("Vector grid spacing (km)", min_value=0.5, value=3.0, step=0.5)
+            vector_settings["search_radius_km"] = st.number_input("Radial search radius (km)", min_value=0.5, value=3.0, step=0.5)
+            vector_settings["min_radials"] = st.number_input("Minimum contributing observations", min_value=2, value=3, step=1)
+            vector_settings["min_sites"] = st.number_input("Minimum distinct radars per vector", min_value=2, value=2, step=1)
+            vector_settings["max_hdop"] = st.number_input("Maximum HDOP", min_value=0.1, value=999.0, step=1.0)
+            vector_settings["exclude_primary_fails"] = st.checkbox("Exclude PRIMARY-fail radials from vectors", value=False)
+            vector_settings["show_angles"] = st.checkbox("Show radial crossing angles", value=True)
+            vector_settings["angle_proximity_km"] = st.number_input("Crossing-angle match distance (km)", min_value=0.5, value=5.0, step=0.5)
+            vector_settings["vector_arrow_minutes"] = st.slider("Total-vector arrow length scale (minutes)", 1, 60, 10)
+
+if high_speed > max_speed:
+    st.error("Q202 warning speed must not exceed its failure speed.")
+    st.stop()
+if temporal_warn > temporal_fail:
+    st.error("Q206 warning difference must not exceed its failure difference.")
+    st.stop()
+
+qc_settings = {
+    "max_speed": max_speed,
+    "high_speed": high_speed,
+    "spatial_difference": spatial_difference,
+    "temporal_warn": temporal_warn,
+    "temporal_fail": temporal_fail,
+    "q203_invalid_mask": int(q203_invalid_mask),
+    "q205_range_factor": q205_range_factor,
+    "q205_bearing_width": q205_bearing_width,
+    "q205_neighborhood_radius": q205_neighborhood_radius,
+    "q205_min_neighbors": int(q205_min_neighbors),
+    "temporal_max_gap_minutes": temporal_max_gap,
+}
+
+if workflow == "Individual radial QC":
+    st.subheader("Inspect one radial sweep")
+    with st.sidebar:
+        st.header("Select radial")
+        selected_site = st.selectbox("Operator", SITE_CODES)
+        site_datasets = datasets[datasets.site_code == selected_site].sort_values("datasetid")
+        if site_datasets.empty:
+            st.warning(f"No radial datasets are currently listed for {selected_site}.")
+            st.stop()
+        selected_dataset = st.selectbox(
+            "Radar site", site_datasets.datasetid.tolist(),
+            format_func=lambda value: dataset_label(site_datasets.loc[site_datasets.datasetid == value].iloc[0]),
+        )
+        selected_date = st.date_input("UTC date", value=datetime.now(UTC).date())
+        lookup = st.button("Find available sweep times", type="primary", use_container_width=True)
+
+    selected_key = (workflow, selected_dataset, selected_date.isoformat())
+    if lookup:
+        start = datetime.combine(selected_date, time.min, tzinfo=UTC)
+        end = start + timedelta(days=1)
+        try:
+            with st.spinner("Looking up available timestamps only…"):
+                times = get_times(selected_dataset, start.isoformat(), end.isoformat())
+            st.session_state["lookup_key"] = selected_key
+            st.session_state["available_times"] = times
+        except Exception as exc:
+            st.error(f"Could not look up sweep times: {exc}")
+            st.session_state.pop("lookup_key", None)
+            st.session_state.pop("available_times", None)
+
+    if st.session_state.get("lookup_key") != selected_key:
+        st.info("Choose a radar and UTC date, then find its available sweep times.")
+        st.stop()
+    times = st.session_state.get("available_times", [])
+    if not times:
+        st.warning("No sweeps were found for that radar and date.")
+        st.stop()
+
+    selected_time = st.selectbox(
+        "Available sweep time (UTC)", list(reversed(times)),
+        format_func=lambda value: value.strftime("%Y-%m-%d %H:%M:%S UTC"),
+    )
+    previous_times = [value for value in times if value < selected_time]
+    try:
+        with st.spinner("Fetching the selected radial sweep…"):
+            current = get_sweep(selected_dataset, selected_time.isoformat())
+        previous = None
+        if qc_column in ("PRIM", "Q206") and previous_times:
+            with st.spinner("Fetching the preceding sweep for Q206…"):
+                previous = get_sweep(selected_dataset, max(previous_times).isoformat())
+    except Exception as exc:
+        st.error(f"Could not fetch the selected sweep: {exc}")
+        st.stop()
+    qc = evaluate(current, previous, qc_settings)
+    counts = qc[qc_column].map(FLAG_LABELS).value_counts()
+    metric_cols = st.columns(4)
+    for col, label in zip(metric_cols, ("Pass", "Not evaluated", "Suspect", "Fail")):
+        col.metric(label, int(counts.get(label, 0)))
+    st.caption(f"{selected_dataset} · {len(qc):,} radial observations · {selected_time.strftime('%Y-%m-%d %H:%M:%S UTC')}")
+    st.plotly_chart(
+        plot_radial_qc_arrows(qc, qc_column=qc_column, scale_minutes=radial_arrow_minutes),
+        use_container_width=True,
+    )
+    st.download_button(
+        "Download this sweep with QC flags (CSV)", qc.to_csv(index=False).encode("utf-8"),
+        file_name=f"{selected_dataset}_{selected_time.strftime('%Y%m%dT%H%M%SZ')}_qc.csv".replace("/", "_"),
+        mime="text/csv",
+    )
+    st.caption("Q201 cannot be evaluated from tableDAP rows. Q205/Q206 are local exploratory implementations, not a claim of exact operational QARTOD equivalence.")
+
+else:
+    st.subheader("Combine several radial sites into an hourly total-vector map")
+    labels = {row.datasetid: dataset_label(row) for _, row in datasets.iterrows()}
+    with st.sidebar:
+        st.header("Select radars")
+        selected_datasets = st.multiselect(
+            "Contributing radar sites", datasets.datasetid.tolist(),
+            format_func=lambda value: labels[value],
+            help="Select two or more radial datasets whose coverage overlaps in space and time.",
+        )
+        vector_date = st.date_input("Center date (UTC)", value=datetime.now(UTC).date(), key="vector_date")
+        vector_time = st.time_input("Center hour (UTC)", value=time(datetime.now(UTC).hour, 0), key="vector_time")
+        vector_lookup = st.button("Find available radials", type="primary", use_container_width=True)
+
+    center = datetime.combine(vector_date, vector_time, tzinfo=UTC)
+    left, right = center - timedelta(minutes=30), center + timedelta(minutes=30)
+    lookup_start, lookup_end = center - timedelta(minutes=90), center + timedelta(minutes=30, seconds=1)
+    vector_key = (workflow, tuple(selected_datasets), center.isoformat())
+    if vector_lookup:
+        if len(selected_datasets) < 2:
+            st.error("Select at least two radar datasets to calculate total vectors.")
+        else:
+            time_map, lookup_errors = {}, {}
+            with st.spinner("Looking up timestamps for the selected radars…"):
+                for dataset_id in selected_datasets:
+                    try:
+                        time_map[dataset_id] = get_times(dataset_id, lookup_start.isoformat(), lookup_end.isoformat())
+                    except Exception as exc:
+                        lookup_errors[dataset_id] = str(exc)
+            st.session_state["vector_lookup_key"] = vector_key
+            st.session_state["vector_times"] = time_map
+            st.session_state["vector_lookup_errors"] = lookup_errors
+
+    if st.session_state.get("vector_lookup_key") != vector_key:
+        st.info("Select multiple radial datasets and a UTC center hour, then find available radials.")
+        st.stop()
+    time_map = st.session_state.get("vector_times", {})
+    lookup_errors = st.session_state.get("vector_lookup_errors", {})
+    if lookup_errors:
+        with st.expander("Some radars could not be queried"):
+            for dataset_id, message in lookup_errors.items():
+                st.write(f"**{dataset_id}:** {message}")
+    available_by_dataset = {
+        dataset_id: [value for value in time_map.get(dataset_id, []) if left <= value <= right]
+        for dataset_id in selected_datasets
+    }
+    if not any(available_by_dataset.values()):
+        st.warning("No radial sweeps were found in the selected one-hour window. Try another center hour.")
+        st.stop()
+
+    st.write(f"**UTC window:** {left:%Y-%m-%d %H:%M} through {right:%H:%M} · Looking up radial sweeps without downloading their data first.")
+    radial_frames, previous_frames = [], []
+    download_errors = []
+    need_previous = qc_column in ("PRIM", "Q206") or vector_settings["exclude_primary_fails"]
+    with st.spinner("Fetching only the selected-hour sweeps…"):
+        for dataset_id in selected_datasets:
+            for sweep_time in available_by_dataset.get(dataset_id, []):
+                try:
+                    sweep = get_sweep(dataset_id, sweep_time.isoformat())
+                    if not sweep.empty:
+                        radial_frames.append(sweep)
+                except Exception as exc:
+                    download_errors.append(f"{dataset_id} at {sweep_time}: {exc}")
+            if need_previous:
+                before_window = [value for value in time_map.get(dataset_id, []) if value < left]
+                if before_window:
+                    try:
+                        prior = get_sweep(dataset_id, max(before_window).isoformat())
+                        if not prior.empty:
+                            previous_frames.append(prior)
+                    except Exception as exc:
+                        download_errors.append(f"{dataset_id} preceding sweep: {exc}")
+    if download_errors:
+        with st.expander("Some radial downloads failed"):
+            for message in download_errors:
+                st.write(message)
+    if not radial_frames:
+        st.warning("No radial records could be fetched for this hour.")
+        st.stop()
+
+    radial_data = pd.concat(radial_frames, ignore_index=True)
+    previous_data = pd.concat(previous_frames, ignore_index=True) if previous_frames else None
+    qc = evaluate(radial_data, previous_data, qc_settings)
+    summary = qc.groupby(["dataset_id", qc_column]).size().rename("observations").reset_index()
+    summary["percent"] = (summary.observations / summary.groupby("dataset_id").observations.transform("sum") * 100).round(1)
+    st.write(f"Fetched {len(radial_frames)} selected sweeps across {qc.dataset_id.nunique()} radar datasets; {len(qc):,} radial observations were QC checked.")
+    st.dataframe(summary, use_container_width=True, hide_index=True)
+
+    fig = plot_radial_qc_arrows(qc, qc_column=qc_column, scale_minutes=radial_arrow_minutes)
+    if vector_settings["show_angles"]:
+        add_crossing_angles(fig, qc, vector_settings["angle_proximity_km"])
+
+    vector_inputs = []
+    for _, group in qc.groupby("dataset_id"):
+        selected_group = group[group.PRIM != 4] if vector_settings["exclude_primary_fails"] else group
+        if not selected_group.empty:
+            vector_inputs.append(selected_group)
+    vectors = combine_uwls(
+        vector_inputs,
+        spacing_km=vector_settings["spacing_km"],
+        search_radius_km=vector_settings["search_radius_km"],
+        min_radials=vector_settings["min_radials"],
+        max_hdop=vector_settings["max_hdop"],
+        min_sites=vector_settings["min_sites"],
+    )
+    if vectors.empty:
+        st.warning("No total vectors met the coverage, radial-count, and geometry settings. Try more radars or broader vector settings.")
+    else:
+        vector_fig = plot_radial_qc_arrows(
+            vectors, qc_column=None, scale_minutes=vector_settings["vector_arrow_minutes"],
+            color_override="#111111", layer_name="Hourly UWLS total vectors",
+        )
+        for trace in vector_fig.data:
+            fig.add_trace(trace)
+        st.write(f"Calculated {len(vectors):,} total vectors · solver: {vectors.attrs.get('solver', 'UWLS')}")
+    fig.update_layout(height=760, legend={"orientation": "h"})
+    st.plotly_chart(fig, use_container_width=True)
+    if not vectors.empty:
+        st.download_button(
+            "Download hourly total vectors (CSV)", vectors.to_csv(index=False).encode("utf-8"),
+            file_name=f"SECOORA_vectors_{center:%Y%m%dT%H%MZ}.csv", mime="text/csv",
+        )
+    st.download_button(
+        "Download QC radials (CSV)", qc.to_csv(index=False).encode("utf-8"),
+        file_name=f"SECOORA_radial_qc_{center:%Y%m%dT%H%MZ}.csv", mime="text/csv",
+    )
+    st.caption("Each contributing radial is evaluated with the same QC settings. Black arrows are UWLS total vectors; colored arrows are radial velocities by the selected QC test. Q201 is unavailable from tableDAP rows.")
+
