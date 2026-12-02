@@ -253,7 +253,8 @@ def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,
                        spatial_difference=30, temporal_warn=36, temporal_fail=54,
                        q203_invalid_mask=128, q205_range_factor=2.1,
                        q205_bearing_width=10, q205_neighborhood_radius=1.0,
-                       q205_min_neighbors=3, temporal_max_gap_minutes=None):
+                       q205_min_neighbors=3, temporal_max_gap_minutes=None,
+                       q206_nearest_neighbor=False):
     """Evaluate available radial QC using HFRadarPy behavior where ERDDAP fields permit."""
     out = frame.copy().reset_index(drop=True)
     radial_velocity = pd.to_numeric(out.get("VELO", out.get("speed_uv")), errors="coerce").to_numpy(float)
@@ -314,13 +315,30 @@ def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,
             old_velocity_column = "VELO" if "VELO" in prior else ("speed_uv" if "speed_uv" in prior else None)
             if old_velocity_column is None:
                 continue
-            old = prior[["LOND", "LATD", old_velocity_column]].drop_duplicates(["LOND", "LATD"], keep="last")
-            old = old.rename(columns={old_velocity_column: "_previous_velocity"})
-            current = sweep[["LOND", "LATD"]].copy()
-            current["_row_index"] = sweep.index
-            matched = current.merge(old, on=["LOND", "LATD"], how="left", sort=False)
-            current_ix = matched["_row_index"].to_numpy(dtype=int)
-            old_velocity = pd.to_numeric(matched["_previous_velocity"], errors="coerce").to_numpy(float)
+            if q206_nearest_neighbor and {"RNGE", "BEAR"}.issubset(sweep.columns) and {"RNGE", "BEAR"}.issubset(prior.columns):
+                old = prior[["RNGE", "BEAR", old_velocity_column]].copy()
+                old[["RNGE", "BEAR", old_velocity_column]] = old[["RNGE", "BEAR", old_velocity_column]].apply(pd.to_numeric, errors="coerce")
+                old = old.dropna(subset=["RNGE", "BEAR", old_velocity_column]).reset_index(drop=True)
+                current = sweep[["RNGE", "BEAR"]].apply(pd.to_numeric, errors="coerce")
+                current_ix = sweep.index.to_numpy()[np.isfinite(current.to_numpy(float)).all(axis=1)]
+                current_coords = current.loc[np.isfinite(current.to_numpy(float)).all(axis=1)].to_numpy(float)
+                if old.empty or not len(current_ix):
+                    continue
+                old_coords = old[["RNGE", "BEAR"]].to_numpy(float)
+                # Wrap bearing at 0/360 while retaining notebook-style unbounded nearest matching.
+                wrapped = np.vstack((old_coords + [0, -360], old_coords, old_coords + [0, 360]))
+                tree = cKDTree(wrapped)
+                _, nearest = tree.query(current_coords, k=1)
+                old_ix = np.asarray(nearest, dtype=int) % len(old_coords)
+                old_velocity = old.iloc[old_ix][old_velocity_column].to_numpy(float)
+            else:
+                old = prior[["LOND", "LATD", old_velocity_column]].drop_duplicates(["LOND", "LATD"], keep="last")
+                old = old.rename(columns={old_velocity_column: "_previous_velocity"})
+                current = sweep[["LOND", "LATD"]].copy()
+                current["_row_index"] = sweep.index
+                matched = current.merge(old, on=["LOND", "LATD"], how="left", sort=False)
+                current_ix = matched["_row_index"].to_numpy(dtype=int)
+                old_velocity = pd.to_numeric(matched["_previous_velocity"], errors="coerce").to_numpy(float)
             delta = np.abs(radial_velocity[current_ix] - old_velocity)
             available = np.isfinite(old_velocity)
             # Match HFRadarPy's strict comparisons, including its boundary behavior.

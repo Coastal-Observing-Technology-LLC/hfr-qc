@@ -106,7 +106,7 @@ with st.sidebar:
     qc_profile = st.selectbox("Regional QC preset", tuple(qc_presets), key="qc_profile")
     qc_defaults = qc_presets[qc_profile]
     qc_key = qc_keys[qc_profile]
-    st.caption("Q202, Q203, Q206, and PRIM follow HFRadarPy behavior where ERDDAP fields allow. Q205 uses HFRadarPy radial-bin logic when angular-resolution metadata is available and falls back to the app’s KD-tree neighborhood approximation when it is absent. Q201 syntax and the default Q203 land mask also require source-file information.")
+    st.caption("Q202, Q203, Q206, and PRIM follow HFRadarPy behavior where ERDDAP fields allow. Q205 uses HFRadarPy radial-bin logic when angular-resolution metadata is available and falls back to the app’s KD-tree neighborhood approximation when it is absent. Q201 syntax and the default Q203 land mask also require source-file information. Q206 nearest-neighbor matching is optional and off by default.")
     with st.expander("Edit QC thresholds and neighborhood rules", expanded=False):
         high_speed = st.number_input("Q202 warning speed (cm/s)", min_value=0.0, value=qc_defaults["high_speed"], step=5.0, key=f"{qc_key}_high_speed")
         max_speed = st.number_input("Q202 failure speed (cm/s)", min_value=0.0, value=qc_defaults["max_speed"], step=5.0, key=f"{qc_key}_max_speed")
@@ -118,6 +118,7 @@ with st.sidebar:
         temporal_warn = st.number_input("Q206 warning difference (cm/s)", min_value=0.0, value=36.0, step=1.0)
         temporal_fail = st.number_input("Q206 failure difference (cm/s)", min_value=0.0, value=54.0, step=1.0)
         temporal_max_gap = st.number_input("Q206 maximum prior-file age (minutes)", min_value=1.0, value=90.0, step=5.0)
+        q206_nearest_neighbor = st.checkbox("Use nearest-neighbor matching for Q206", value=False, help="Matches each current radial bin to the nearest range/bearing bin in the latest prior file, without a maximum spatial distance. This can evaluate coverage changes that exact HFRadarPy coordinate matching leaves Not Evaluated.")
     vector_settings = {}
     if workflow == "Hourly total vectors":
         st.header("Vector parameters")
@@ -158,6 +159,7 @@ qc_settings = {
     "temporal_warn": temporal_warn,
     "temporal_fail": temporal_fail,
     "temporal_max_gap_minutes": temporal_max_gap,
+    "q206_nearest_neighbor": q206_nearest_neighbor,
     "q203_invalid_mask": 128,
     "q205_range_factor": q205_range_factor,
     "q205_bearing_width": q205_bearing_width,
