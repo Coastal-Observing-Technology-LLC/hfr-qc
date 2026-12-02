@@ -454,13 +454,6 @@ else:
             file_name=f"total_vectors_{center.strftime('%Y%m%dT%H%M%SZ')}.csv", mime="text/csv",
         )
 
-    fig.update_layout(height=760, legend={"orientation": "h"})
-    st.plotly_chart(fig, use_container_width=True)
-    if not vectors.empty:
-        st.download_button(
-            "Download hourly total vectors (CSV)", vectors.to_csv(index=False).encode("utf-8"),
-            file_name=f"SECOORA_vectors_{center:%Y%m%dT%H%MZ}.csv", mime="text/csv",
-        )
     st.download_button(
         "Download QC radials (CSV)", qc.to_csv(index=False).encode("utf-8"),
         file_name=f"SECOORA_radial_qc_{center:%Y%m%dT%H%MZ}.csv", mime="text/csv",
