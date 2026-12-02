@@ -93,6 +93,7 @@ if datasets.empty:
 with st.sidebar:
     st.header("Workflow")
     workflow = st.radio("Choose view", ("Individual radial QC", "Hourly total vectors"))
+    vector_settings = {}
     if workflow == "Hourly total vectors":
         labels = {row.datasetid: dataset_label(row) for _, row in datasets.iterrows()}
         st.header("Select radars")
@@ -103,6 +104,8 @@ with st.sidebar:
         )
         vector_date = st.date_input("Center date (UTC)", value=datetime.now(UTC).date(), key="vector_date")
         vector_time = st.time_input("Center hour (UTC)", value=time(datetime.now(UTC).hour, 0), key="vector_time")
+        vector_settings["exclude_primary_fails"] = st.checkbox("Exclude PRIMARY-fail radials from vectors", value=False)
+        vector_settings["highlight_fail_affected"] = st.checkbox("Highlight fail-affected vectors", value=False, disabled=not vector_settings["exclude_primary_fails"], help="Shows the original vector in pink when excluding PRIMARY-fail radial observations removes it or changes its contributing observations. Pink arrows are labeled Removed or Modified on hover.")
         vector_lookup = st.button("Find Radials and Generate Plot", type="primary", use_container_width=True)
     elif workflow == "Individual radial QC":
         st.header("Select radial")
@@ -130,7 +133,6 @@ with st.sidebar:
     )
     radial_arrow_minutes = st.slider("Radial arrow length scale", 1, 120, 60)
 
-    vector_settings = {}
     if workflow == "Hourly total vectors":
         st.header("Vector parameters")
         vector_presets = {
@@ -151,8 +153,6 @@ with st.sidebar:
             vector_settings["min_radials"] = st.number_input("Minimum contributing observations", min_value=2, value=vector_defaults["min_radials"], step=1, key=f"{vector_key}_min_radials")
             vector_settings["min_sites"] = st.number_input("Minimum distinct radars per vector", min_value=2, value=vector_defaults["min_sites"], step=1, key=f"{vector_key}_min_sites")
             vector_settings["max_hdop"] = st.number_input("Maximum HDOP", min_value=0.1, value=vector_defaults["max_hdop"], step=0.05, key=f"{vector_key}_max_hdop")
-            vector_settings["exclude_primary_fails"] = st.checkbox("Exclude PRIMARY-fail radials from vectors", value=False)
-            vector_settings["highlight_fail_affected"] = st.checkbox("Highlight fail-affected vectors", value=False, disabled=not vector_settings["exclude_primary_fails"], help="Shows the original vector in pink when excluding PRIMARY-fail radial observations removes it or changes its contributing observations. Pink arrows are labeled Removed or Modified on hover.")
             vector_settings["show_angles"] = st.checkbox("Show radial crossing angles", value=False)
             vector_settings["angle_proximity_km"] = st.number_input("Crossing-angle match distance (km)", min_value=0.5, value=5.0, step=0.5)
             vector_settings["vector_arrow_minutes"] = st.slider("Total-vector arrow length scale", 1, 120, 60)
