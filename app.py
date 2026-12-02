@@ -33,7 +33,7 @@ st.markdown(
     }
     @media (max-width: 640px) {
         div[data-testid="stImage"] img {
-            width: min(92vw, 420px) !important;
+            width: min(78vw, 300px) !important;
         }
     }
     </style>
