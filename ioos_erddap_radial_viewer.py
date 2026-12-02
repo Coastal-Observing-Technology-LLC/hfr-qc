@@ -107,81 +107,40 @@ def _primary(*columns):
     return evaluated.max(axis=1)
 
 
-def _radial_q205_flags(sweep, velocity, range_cell_limit, angular_limit, current_difference):
-    """Port HFRadarPy's spatial-median bin-window logic for ERDDAP radial rows."""
+def _radial_q205_flags(sweep, velocity, range_cell_limit, angular_limit,
+                       neighborhood_radius, min_neighbors, current_difference):
+    """KD-tree spatial-median approximation for ERDDAP rows without radial headers."""
     n = len(sweep)
     flags = np.ones(n, dtype=int)
     if not {"RNGE", "BEAR"}.issubset(sweep.columns):
         return np.full(n, 2, dtype=int)
-    try:
-        ranges = pd.to_numeric(sweep["RNGE"], errors="coerce").to_numpy(float)
-        bearings = pd.to_numeric(sweep["BEAR"], errors="coerce").to_numpy(float)
-        # ERDDAP omits AngularResolution. Infer its nominal step robustly from
-        # rounded observations; raw floating-point noise must not create a huge grid.
-        unique_bearings = np.unique(np.round(bearings[np.isfinite(bearings)], 3))
-        steps = np.diff(np.sort(unique_bearings))
-        steps = np.round(steps[steps > 0.01], 2)
-        if not len(steps):
-            raise ValueError("bearing resolution unavailable")
-        step_counts = pd.Series(steps).value_counts()
-        bearing_step = float(step_counts[step_counts == step_counts.max()].index.min())
-        if bearing_step <= 0 or 360.0 / bearing_step > 1440:
-            raise ValueError("inferred bearing resolution is implausibly fine")
-        range_limit = int(round(float(range_cell_limit)))
-        bearing_limit = int(float(angular_limit) / bearing_step)
-        if range_limit < 0 or bearing_limit < 0:
-            raise ValueError("invalid Q205 neighborhood limits")
-
-        if "SPRC" in sweep.columns and pd.to_numeric(sweep["SPRC"], errors="coerce").notna().any():
-            range_cells = pd.to_numeric(sweep["SPRC"], errors="coerce").to_numpy(float)
-        else:
-            unique_ranges = np.sort(np.unique(ranges[np.isfinite(ranges)]))
-            range_steps = pd.Series(unique_ranges).diff().dropna()
-            range_steps = range_steps[range_steps > 0]
-            if range_steps.empty:
-                raise ValueError("range resolution unavailable")
-            range_step = float(range_steps.mode().iloc[0])
-            range_cells = ranges / range_step
-        if not np.all(np.isfinite(range_cells)):
-            raise ValueError("range cells contain missing values")
-
-        bearing_adjustment = np.mod(np.nanmin(bearings), bearing_step)
-        bearing_cells = (((bearings - bearing_adjustment) / bearing_step) - 1).astype(int)
-        range_cells = np.rint(range_cells).astype(int)
-        bearing_count = int(round(360.0 / bearing_step))
-        range_count = int(np.max(range_cells)) + 1
-        if range_count <= 0 or np.any(range_cells < 0):
-            raise ValueError("invalid radial cell indices")
-        if bearing_count * range_count > 2_000_000:
-            raise ValueError("inferred Q205 grid is too large to evaluate safely")
-
-        radial_grid = np.full((bearing_count, range_count), np.nan, dtype=float)
-        index_grid = np.full((bearing_count, range_count), -1, dtype=int)
-        for row_index, (bearing_cell, range_cell) in enumerate(zip(bearing_cells, range_cells)):
-            radial_grid[bearing_cell, range_cell] = velocity[row_index]
-            index_grid[bearing_cell, range_cell] = row_index
-
-        # HFRadarPy's loop only produces a result for occupied radial bins.
-        # Iterate those bins directly instead of scanning every empty grid cell.
-        for bearing_cell, range_cell in np.argwhere(index_grid >= 0):
-            bearing_indexes = np.arange(
-                bearing_cell - bearing_limit, bearing_cell + bearing_limit + 1
-            ) % bearing_count
-            range_indexes = np.arange(
-                max(0, range_cell - range_limit),
-                min(range_count, range_cell + range_limit + 1),
-            )
-            neighborhood = radial_grid[np.ix_(bearing_indexes, range_indexes)]
-            median = np.nanmedian(neighborhood) if np.isfinite(neighborhood).any() else np.nan
-            row_index = index_grid[bearing_cell, range_cell]
-            if np.isfinite(median):
-                difference = abs(velocity[row_index] - median)
-                if difference > float(current_difference):
-                    flags[row_index] = 4
+    ranges = pd.to_numeric(sweep["RNGE"], errors="coerce").to_numpy(float)
+    bearings = pd.to_numeric(sweep["BEAR"], errors="coerce").to_numpy(float)
+    valid = np.isfinite(ranges) & np.isfinite(bearings) & np.isfinite(velocity)
+    if valid.sum() < int(min_neighbors):
         return flags
-    except Exception:
-        # HFRadarPy marks the test Not Evaluated when its spatial test cannot run.
-        return np.full(n, 2, dtype=int)
+
+    local_ranges = ranges[valid]
+    range_diffs = np.diff(np.unique(np.sort(local_ranges)))
+    range_diffs = range_diffs[range_diffs > 0.01]
+    range_step = float(np.median(range_diffs)) if len(range_diffs) else 3.0
+    range_scale = max(float(range_cell_limit) * range_step, 0.1)
+    angle_width = max(float(angular_limit), 0.1)
+    angles = bearings[valid] % 360.0
+    values = velocity[valid]
+    coords = np.column_stack((local_ranges / range_scale, angles / angle_width))
+    angle_wrap = 360.0 / angle_width
+    wrapped = np.vstack((coords + [0, -angle_wrap], coords, coords + [0, angle_wrap]))
+    tree = cKDTree(wrapped)
+
+    valid_rows = np.flatnonzero(valid)
+    for local_index, point in enumerate(coords):
+        candidates = tree.query_ball_point(point, float(neighborhood_radius))
+        original = np.unique(np.asarray(candidates, dtype=int) % len(coords))
+        local = values[original]
+        if len(local) >= int(min_neighbors) and abs(values[local_index] - np.median(local)) > float(current_difference):
+            flags[valid_rows[local_index]] = 4
+    return flags
 
 
 def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,
@@ -207,11 +166,13 @@ def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,
         for _, sweep in out.groupby(["dataset_id", "time_utc"], sort=False):
             ix = sweep.index.to_numpy()
             q205[ix] = _radial_q205_flags(
-                sweep, radial_velocity[ix], q205_range_factor, q205_bearing_width, spatial_difference
+                sweep, radial_velocity[ix], q205_range_factor, q205_bearing_width,
+                q205_neighborhood_radius, q205_min_neighbors, spatial_difference
             )
     elif len(out):
         q205[:] = _radial_q205_flags(
-            out, radial_velocity, q205_range_factor, q205_bearing_width, spatial_difference
+            out, radial_velocity, q205_range_factor, q205_bearing_width,
+            q205_neighborhood_radius, q205_min_neighbors, spatial_difference
         )
 
     # HFRadarPy compares exact LOND/LATD coordinates against the specified

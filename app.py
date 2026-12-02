@@ -106,13 +106,15 @@ with st.sidebar:
     qc_profile = st.selectbox("Regional QC preset", tuple(qc_presets), key="qc_profile")
     qc_defaults = qc_presets[qc_profile]
     qc_key = qc_keys[qc_profile]
-    st.caption("QC follows HFRadarPy flag behavior where ERDDAP fields allow. Q201 syntax and the default Q203 land mask cannot be evaluated from tableDAP rows.")
+    st.caption("Q202, Q203, Q206, and PRIM follow HFRadarPy behavior where ERDDAP fields allow. Q205 uses the app’s KD-tree neighborhood approximation because tableDAP omits radial-header angular resolution. Q201 syntax and the default Q203 land mask also require source-file information.")
     with st.expander("Edit QC thresholds and neighborhood rules", expanded=False):
         high_speed = st.number_input("Q202 warning speed (cm/s)", min_value=0.0, value=qc_defaults["high_speed"], step=5.0, key=f"{qc_key}_high_speed")
         max_speed = st.number_input("Q202 failure speed (cm/s)", min_value=0.0, value=qc_defaults["max_speed"], step=5.0, key=f"{qc_key}_max_speed")
         spatial_difference = st.number_input("Q205 spatial difference (cm/s)", min_value=0.0, value=qc_defaults["spatial_difference"], step=1.0, key=f"{qc_key}_spatial_difference")
         q205_range_factor = st.number_input("Q205 range-cell limit", min_value=0.0, value=2.1, step=0.1)
         q205_bearing_width = st.number_input("Q205 angular limit (degrees)", min_value=0.0, value=10.0, step=1.0)
+        q205_neighborhood_radius = st.number_input("Q205 normalized neighborhood radius", min_value=0.1, value=1.0, step=0.1)
+        q205_min_neighbors = st.number_input("Q205 minimum neighborhood points", min_value=2, value=3, step=1)
         temporal_warn = st.number_input("Q206 warning difference (cm/s)", min_value=0.0, value=36.0, step=1.0)
         temporal_fail = st.number_input("Q206 failure difference (cm/s)", min_value=0.0, value=54.0, step=1.0)
     vector_settings = {}
@@ -157,6 +159,8 @@ qc_settings = {
     "q203_invalid_mask": 128,
     "q205_range_factor": q205_range_factor,
     "q205_bearing_width": q205_bearing_width,
+    "q205_neighborhood_radius": q205_neighborhood_radius,
+    "q205_min_neighbors": int(q205_min_neighbors),
 }
 
 if workflow == "Individual radial QC":
