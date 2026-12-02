@@ -23,6 +23,20 @@ FLAG_COLORS = {"Pass": "#2ca25f", "Not evaluated": "#969696", "Suspect": "#f0ad0
 
 st.set_page_config(page_title="SECOORA Radial QC Viewer (experimental)", layout="wide")
 logo_path = "COTECH_Logo1_darkmode.png" if st.context.theme.type == "dark" else "COTECH_Logo1_trans.png"
+st.markdown(
+    """
+    <style>
+    @media (max-width: 640px) {
+        div[data-testid="stImage"] img {
+            width: min(92vw, 360px) !important;
+            max-width: 100% !important;
+            height: auto !important;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 st.image(logo_path, width=260)
 st.title("SECOORA Radial QC and Total Vectors (experimental)")
 st.caption("Inspect QC on individual radial files and combine selected radars into hourly total vectors.")
@@ -225,7 +239,7 @@ if workflow == "Individual radial QC":
             st.session_state.pop("lookup_times", None)
 
     if st.session_state.get("lookup_key") != selected_key:
-        st.info("Choose a radar and UTC date, then find its available radial file times.")
+        st.info("Choose a radar and UTC date on the left, then find its available radial file times. On mobile, expand the menu using the arrow in the upper-left corner.")
         st.stop()
     times = st.session_state.get("available_times", [])
     if not times:
@@ -288,7 +302,7 @@ else:
             st.session_state["vector_lookup_errors"] = lookup_errors
 
     if st.session_state.get("vector_lookup_key") != vector_key:
-        st.info("Select multiple radial datasets and a UTC center hour, then find available radials.")
+        st.info("Choose radars and a center date and hour on the left, then find available radials. On mobile, expand the menu using the arrow in the upper-left corner.")
         st.stop()
     time_map = st.session_state.get("vector_times", {})
     lookup_errors = st.session_state.get("vector_lookup_errors", {})
