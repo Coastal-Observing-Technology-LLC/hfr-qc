@@ -43,7 +43,7 @@ The **IOOS HFRNet 2 km (USEGC)** and **6 km (USEGC)** presets use published US E
 
 Regional QC presets set Q202 and Q205 to the documented Gulf Stream or shelf-water thresholds. Q206 remains an exploratory local calculation.
 
-Q201 cannot be evaluated because ERDDAP tableDAP rows do not include the source LLUV header. Q205 and Q206 are local exploratory implementations and may differ from an operational QARTOD pipeline. The hourly vectors are exploratory UWLS estimates from the available radial rows.
+Q201 cannot be evaluated because ERDDAP tableDAP rows do not include the source LLUV header. Q205 and Q206 are local exploratory implementations and may differ from an operational QARTOD pipeline. Q206 compares only matching range/bearing bins between files; bins without a prior-file match remain not evaluated. The hourly vectors are exploratory UWLS estimates from the available radial rows.
 
 ## Data retrieval behavior
 

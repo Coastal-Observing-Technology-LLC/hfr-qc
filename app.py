@@ -106,7 +106,7 @@ with st.sidebar:
     qc_profile = st.selectbox("Regional QC preset", tuple(qc_presets), key="qc_profile")
     qc_defaults = qc_presets[qc_profile]
     qc_key = qc_keys[qc_profile]
-    st.caption("Presets set Q202 speed and Q205 spatial-difference thresholds. Q206 remains at the app’s exploratory thresholds.")
+    st.caption("Presets set Q202 speed and Q205 spatial-difference thresholds. Q206 remains exploratory; bins absent from the prior radial file stay Not evaluated.")
     with st.expander("Edit QC thresholds and neighborhood rules", expanded=False):
         high_speed = st.number_input("Q202 warning speed (cm/s)", min_value=0.0, value=qc_defaults["high_speed"], step=5.0, key=f"{qc_key}_high_speed")
         max_speed = st.number_input("Q202 failure speed (cm/s)", min_value=0.0, value=qc_defaults["max_speed"], step=5.0, key=f"{qc_key}_max_speed")

@@ -191,14 +191,28 @@ def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,
             current = sweep.dropna(subset=["RNGE", "BEAR"])
             if old.empty or current.empty:
                 continue
-            old_coords = old[["RNGE", "BEAR"]].to_numpy(dtype=float)
-            wrapped = np.vstack((old_coords + [0, -360], old_coords, old_coords + [0, 360]))
-            tree = cKDTree(wrapped)
-            query = current[["RNGE", "BEAR"]].to_numpy(dtype=float)
-            _, nearest = tree.query(query, k=1)
-            nearest = nearest % len(old)
-            current_ix = current.index.to_numpy()
-            old_velocity = pd.to_numeric(old.iloc[nearest].get("VELO", old.iloc[nearest].get("speed_uv")), errors="coerce").to_numpy()
+            # Match the same radial bin in both files. Unmatched coverage remains not evaluated.
+            current_rows = sweep.copy()
+            old_rows = old.copy()
+            current_rows["_current_index"] = current_rows.index
+            current_rows["_range_key"] = pd.to_numeric(current_rows["RNGE"], errors="coerce").round(4)
+            old_rows["_range_key"] = pd.to_numeric(old_rows["RNGE"], errors="coerce").round(4)
+            current_rows["_bearing_key"] = (pd.to_numeric(current_rows["BEAR"], errors="coerce") % 360.0).round(4)
+            old_rows["_bearing_key"] = (pd.to_numeric(old_rows["BEAR"], errors="coerce") % 360.0).round(4)
+            match_keys = ["_range_key", "_bearing_key"]
+            if "site" in current_rows and "site" in old_rows:
+                match_keys.insert(0, "site")
+            old_velocity_column = next((column for column in ("VELO", "speed_uv") if column in old_rows), None)
+            if old_velocity_column is None:
+                continue
+            old_rows["_previous_velocity"] = pd.to_numeric(old_rows[old_velocity_column], errors="coerce")
+            old_rows = old_rows.dropna(subset=match_keys + ["_previous_velocity"]).drop_duplicates(match_keys, keep="last")
+            current_rows = current_rows.dropna(subset=match_keys)
+            matched = current_rows.merge(old_rows[match_keys + ["_previous_velocity"]], on=match_keys, how="inner", sort=False)
+            if matched.empty:
+                continue
+            current_ix = matched["_current_index"].to_numpy(dtype=int)
+            old_velocity = matched["_previous_velocity"].to_numpy(dtype=float)
             delta = np.abs(radial_velocity[current_ix] - old_velocity)
             q206[current_ix] = np.where(delta >= temporal_fail, 4, np.where(delta >= temporal_warn, 3, 1))
     out["Q201"] = 2  # The original LLUV file syntax cannot be validated from tabular ERDDAP rows.
