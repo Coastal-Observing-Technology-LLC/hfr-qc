@@ -93,6 +93,17 @@ if datasets.empty:
 with st.sidebar:
     st.header("Workflow")
     workflow = st.radio("Choose view", ("Individual radial QC", "Hourly total vectors"))
+    if workflow == "Hourly total vectors":
+        labels = {row.datasetid: dataset_label(row) for _, row in datasets.iterrows()}
+        st.header("Select radars")
+        selected_datasets = st.multiselect(
+            "Contributing radar sites", datasets.datasetid.tolist(),
+            format_func=lambda value: labels[value],
+            help="Select two or more radial datasets whose coverage overlaps in space and time.",
+        )
+        vector_date = st.date_input("Center date (UTC)", value=datetime.now(UTC).date(), key="vector_date")
+        vector_time = st.time_input("Center hour (UTC)", value=time(datetime.now(UTC).hour, 0), key="vector_time")
+        vector_lookup = st.button("Find available radials", type="primary", use_container_width=True)
     qc_column = st.selectbox("Color radial arrows by", (("PRIM - Primary flag", "PRIM"), ("Q202 - Maximum velocity", "Q202"), ("Q203 - Valid location", "Q203"), ("Q205 - Spatial median", "Q205"), ("Q206 - Temporal gradient", "Q206")))
     radial_arrow_minutes = st.slider("Radial arrow length scale", 1, 120, 60)
 
@@ -245,18 +256,6 @@ if workflow == "Individual radial QC":
 
 else:
     st.subheader("Combine several radial sites into an hourly total-vector map")
-    labels = {row.datasetid: dataset_label(row) for _, row in datasets.iterrows()}
-    with st.sidebar:
-        st.header("Select radars")
-        selected_datasets = st.multiselect(
-            "Contributing radar sites", datasets.datasetid.tolist(),
-            format_func=lambda value: labels[value],
-            help="Select two or more radial datasets whose coverage overlaps in space and time.",
-        )
-        vector_date = st.date_input("Center date (UTC)", value=datetime.now(UTC).date(), key="vector_date")
-        vector_time = st.time_input("Center hour (UTC)", value=time(datetime.now(UTC).hour, 0), key="vector_time")
-        vector_lookup = st.button("Find available radials", type="primary", use_container_width=True)
-
     center = datetime.combine(vector_date, vector_time, tzinfo=UTC)
     left, right = center - timedelta(minutes=30), center + timedelta(minutes=30)
     lookup_start, lookup_end = center - timedelta(minutes=30 + float(temporal_max_gap)), center + timedelta(minutes=30, seconds=1)
