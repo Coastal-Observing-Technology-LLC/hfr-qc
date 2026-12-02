@@ -26,18 +26,21 @@ logo_path = "COTECH_Logo1_darkmode.png" if st.context.theme.type == "dark" else 
 st.markdown(
     """
     <style>
+    div[data-testid="stImage"] img {
+        width: 260px !important;
+        max-width: 100% !important;
+        height: auto !important;
+    }
     @media (max-width: 640px) {
         div[data-testid="stImage"] img {
-            width: min(92vw, 360px) !important;
-            max-width: 100% !important;
-            height: auto !important;
+            width: min(92vw, 420px) !important;
         }
     }
     </style>
     """,
     unsafe_allow_html=True,
 )
-st.image(logo_path, width=260)
+st.image(logo_path, width=420)
 st.title("SECOORA Radial QC and Total Vectors (experimental)")
 st.caption("Inspect QC on individual radial files and combine selected radars into hourly total vectors.")
 st.link_button("Open SECOORA HFR QC archive Google Sheet", "https://docs.google.com/spreadsheets/d/1XlhNMHv6NbnEEtRKtrVXPgJMc1JOT6fPjAafTE-cyjI/edit?usp=sharing")
