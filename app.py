@@ -103,7 +103,7 @@ with st.sidebar:
         )
         vector_date = st.date_input("Center date (UTC)", value=datetime.now(UTC).date(), key="vector_date")
         vector_time = st.time_input("Center hour (UTC)", value=time(datetime.now(UTC).hour, 0), key="vector_time")
-        vector_lookup = st.button("Find available radials", type="primary", use_container_width=True)
+        vector_lookup = st.button("Find Available Radials and Generate Plot", type="primary", use_container_width=True)
     elif workflow == "Individual radial QC":
         st.header("Select radial")
         selected_site = st.selectbox("Operator", SITE_CODES)
@@ -116,7 +116,7 @@ with st.sidebar:
             format_func=lambda value: dataset_label(site_datasets.loc[site_datasets.datasetid == value].iloc[0]),
         )
         selected_date = st.date_input("UTC date", value=datetime.now(UTC).date())
-        lookup = st.button("Find available radial file times", type="primary", use_container_width=True)
+        lookup = st.button("Find Available Radials and Generate Plot", type="primary", use_container_width=True)
     qc_labels = {
         "PRIM": "PRIM - Primary flag",
         "Q202": "Q202 - Maximum velocity",
