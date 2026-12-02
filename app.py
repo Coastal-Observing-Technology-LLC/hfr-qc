@@ -182,19 +182,23 @@ if workflow == "Individual radial QC":
         selected_date = st.date_input("UTC date", value=datetime.now(UTC).date())
         lookup = st.button("Find available radial file times", type="primary", use_container_width=True)
 
-    selected_key = (workflow, selected_dataset, selected_date.isoformat())
+    selected_key = (workflow, selected_dataset, selected_date.isoformat(), float(temporal_max_gap))
     if lookup:
         start = datetime.combine(selected_date, time.min, tzinfo=UTC)
         end = start + timedelta(days=1)
+        lookup_start = start - timedelta(minutes=float(temporal_max_gap))
         try:
-            with st.spinner("Looking up available timestamps only…"):
-                times = get_times(selected_dataset, start.isoformat(), end.isoformat())
+            with st.spinner("Looking up available timestamps, including Q206 history…"):
+                lookup_times = get_times(selected_dataset, lookup_start.isoformat(), end.isoformat())
+            times = [value for value in lookup_times if start <= value < end]
             st.session_state["lookup_key"] = selected_key
             st.session_state["available_times"] = times
+            st.session_state["lookup_times"] = lookup_times
         except Exception as exc:
             st.error(f"Could not look up radial file times: {exc}")
             st.session_state.pop("lookup_key", None)
             st.session_state.pop("available_times", None)
+            st.session_state.pop("lookup_times", None)
 
     if st.session_state.get("lookup_key") != selected_key:
         st.info("Choose a radar and UTC date, then find its available radial file times.")
@@ -208,7 +212,7 @@ if workflow == "Individual radial QC":
         "Available radial file time (UTC)", list(reversed(times)),
         format_func=lambda value: value.strftime("%Y-%m-%d %H:%M:%S UTC"),
     )
-    previous_times = [value for value in times if value < selected_time]
+    previous_times = [value for value in st.session_state.get("lookup_times", times) if value < selected_time]
     try:
         with st.spinner("Fetching the selected radial file…"):
             current = get_sweep(selected_dataset, selected_time.isoformat())
