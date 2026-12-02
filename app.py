@@ -104,6 +104,19 @@ with st.sidebar:
         vector_date = st.date_input("Center date (UTC)", value=datetime.now(UTC).date(), key="vector_date")
         vector_time = st.time_input("Center hour (UTC)", value=time(datetime.now(UTC).hour, 0), key="vector_time")
         vector_lookup = st.button("Find available radials", type="primary", use_container_width=True)
+    elif workflow == "Individual radial QC":
+        st.header("Select radial")
+        selected_site = st.selectbox("Operator", SITE_CODES)
+        site_datasets = datasets[datasets.site_code == selected_site].sort_values("datasetid")
+        if site_datasets.empty:
+            st.warning(f"No radial datasets are currently listed for {selected_site}.")
+            st.stop()
+        selected_dataset = st.selectbox(
+            "Radar site", site_datasets.datasetid.tolist(),
+            format_func=lambda value: dataset_label(site_datasets.loc[site_datasets.datasetid == value].iloc[0]),
+        )
+        selected_date = st.date_input("UTC date", value=datetime.now(UTC).date())
+        lookup = st.button("Find available radial file times", type="primary", use_container_width=True)
     qc_column = st.selectbox("Color radial arrows by", (("PRIM - Primary flag", "PRIM"), ("Q202 - Maximum velocity", "Q202"), ("Q203 - Valid location", "Q203"), ("Q205 - Spatial median", "Q205"), ("Q206 - Temporal gradient", "Q206")))
     radial_arrow_minutes = st.slider("Radial arrow length scale", 1, 120, 60)
 
@@ -180,20 +193,6 @@ qc_settings = {
 
 if workflow == "Individual radial QC":
     st.subheader("Inspect one radial file")
-    with st.sidebar:
-        st.header("Select radial")
-        selected_site = st.selectbox("Operator", SITE_CODES)
-        site_datasets = datasets[datasets.site_code == selected_site].sort_values("datasetid")
-        if site_datasets.empty:
-            st.warning(f"No radial datasets are currently listed for {selected_site}.")
-            st.stop()
-        selected_dataset = st.selectbox(
-            "Radar site", site_datasets.datasetid.tolist(),
-            format_func=lambda value: dataset_label(site_datasets.loc[site_datasets.datasetid == value].iloc[0]),
-        )
-        selected_date = st.date_input("UTC date", value=datetime.now(UTC).date())
-        lookup = st.button("Find available radial file times", type="primary", use_container_width=True)
-
     selected_key = (workflow, selected_dataset, selected_date.isoformat(), float(temporal_max_gap))
     if lookup:
         start = datetime.combine(selected_date, time.min, tzinfo=UTC)
