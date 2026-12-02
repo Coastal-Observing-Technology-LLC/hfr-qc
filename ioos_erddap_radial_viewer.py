@@ -400,10 +400,10 @@ def plot_radial_qc_arrows(frame, qc_column="PRIM", scale_minutes=12,
             details = [f"{site_text} · {time_text}", f"QC: {label}", f"Speed: {speed[i]:.1f} cm/s", f"Direction: {bearing[i]:.1f}°"]
             impact_status = row.get("_IMPACT_STATUS")
             if pd.notna(impact_status):
-                details.append(f"PRIMARY-fail exclusion impact: {impact_status}")
+                details.append(f"Effect of excluding PRIMARY-fail radials: original vector {str(impact_status).lower()}")
             fail_count = row.get("_PRIMARY_FAIL_COUNT")
             if pd.notna(fail_count) and int(fail_count) > 0:
-                details.append(f"Removed PRIMARY-fail contributors: {int(fail_count)}")
+                details.append(f"PRIMARY-fail radial contributors excluded: {int(fail_count)}")
             for key in ("RNGE", "BEAR", "Q202", "Q203", "Q205", "Q206", "PRIM", "HDOP", "NRAD", "NSITE"):
                 if key in row and pd.notna(row[key]):
                     details.append(f"{key}: {row[key]}")
