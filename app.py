@@ -90,7 +90,7 @@ with st.sidebar:
     st.header("Workflow")
     workflow = st.radio("Choose view", ("Individual radial QC", "Hourly total vectors"))
     qc_column = st.selectbox("Color radial arrows by", ("PRIM", "Q202", "Q203", "Q205", "Q206"))
-    radial_arrow_minutes = st.slider("Radial arrow length scale (minutes)", 1, 60, 12)
+    radial_arrow_minutes = st.slider("Radial arrow length scale (minutes)", 1, 120, 60)
 
     st.header("QC parameters")
     with st.expander("Edit QC thresholds and neighborhood rules", expanded=False):
@@ -118,7 +118,7 @@ with st.sidebar:
             vector_settings["exclude_primary_fails"] = st.checkbox("Exclude PRIMARY-fail radials from vectors", value=False)
             vector_settings["show_angles"] = st.checkbox("Show radial crossing angles", value=True)
             vector_settings["angle_proximity_km"] = st.number_input("Crossing-angle match distance (km)", min_value=0.5, value=5.0, step=0.5)
-            vector_settings["vector_arrow_minutes"] = st.slider("Total-vector arrow length scale (minutes)", 1, 60, 10)
+            vector_settings["vector_arrow_minutes"] = st.slider("Total-vector arrow length scale (minutes)", 1, 120, 60)
 
 if high_speed > max_speed:
     st.error("Q202 warning speed must not exceed its failure speed.")
