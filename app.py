@@ -22,6 +22,7 @@ FLAG_LABELS = {1: "Pass", 2: "Not evaluated", 3: "Suspect", 4: "Fail"}
 FLAG_COLORS = {"Pass": "#2ca25f", "Not evaluated": "#969696", "Suspect": "#f0ad00", "Fail": "#d73027"}
 
 st.set_page_config(page_title="SECOORA Radial QC Viewer", layout="wide")
+st.image("COTECH_Logo1_trans.png", width=360)
 st.title("SECOORA Radial QC and Total Vectors")
 st.caption("Inspect QC on individual radial sweeps or combine selected radars into hourly total vectors.")
 
