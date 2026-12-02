@@ -116,7 +116,7 @@ with st.sidebar:
             vector_settings["min_sites"] = st.number_input("Minimum distinct radars per vector", min_value=2, value=2, step=1)
             vector_settings["max_hdop"] = st.number_input("Maximum HDOP", min_value=0.1, value=999.0, step=1.0)
             vector_settings["exclude_primary_fails"] = st.checkbox("Exclude PRIMARY-fail radials from vectors", value=False)
-            vector_settings["show_angles"] = st.checkbox("Show radial crossing angles", value=True)
+            vector_settings["show_angles"] = st.checkbox("Show radial crossing angles", value=False)
             vector_settings["angle_proximity_km"] = st.number_input("Crossing-angle match distance (km)", min_value=0.5, value=5.0, step=0.5)
             vector_settings["vector_arrow_minutes"] = st.slider("Total-vector arrow length scale (minutes)", 1, 120, 60)
 
