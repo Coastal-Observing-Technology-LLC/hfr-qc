@@ -407,7 +407,8 @@ def plot_radial_qc_arrows(frame, qc_column="PRIM", scale_minutes=12,
                 details.append(f"PRIMARY-fail radial contributors excluded: {int(fail_count)}")
             for key in ("RNGE", "BEAR", "Q202", "Q203", "Q205", "Q206", "PRIM", "HDOP", "NRAD", "NSITE"):
                 if key in row and pd.notna(row[key]):
-                    details.append(f"{key}: {row[key]}")
+                    value = labels.get(int(row[key]), "Not evaluated") if key in ("Q202", "Q203", "Q205", "Q206", "PRIM") else row[key]
+                    details.append(f"{key}: {value}")
             tip = "<br>".join(details)
             lons.extend([lon[i], end_lon[i], None, end_lon[i], left_lon[i], None, end_lon[i], right_lon[i], None])
             lats.extend([lat[i], end_lat[i], None, end_lat[i], left_lat[i], None, end_lat[i], right_lat[i], None])
