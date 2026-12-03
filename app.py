@@ -328,7 +328,7 @@ else:
         st.warning("No radial files were found in the selected one-hour window. Try another center hour.")
         st.stop()
 
-    st.write(f"**UTC window:** {left:%Y-%m-%d %H:%M} through {right:%H:%M} · Looking up radial file times without downloading the data first.")
+    st.write(f"**UTC window:** {left:%Y-%m-%d %H:%M} through {right:%H:%M} · Looking up available radial file times.")
     radial_frames, previous_frames = [], []
     download_errors = []
     need_previous = qc_column in ("PRIM", "Q206") or vector_settings["exclude_primary_fails"]
