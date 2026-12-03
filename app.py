@@ -369,7 +369,7 @@ else:
     st.dataframe(summary, use_container_width=True, hide_index=True)
 
     with st.expander("Individual radial-file stats (all tests)"):
-        st.caption("Counts per site and radial-file time for every QC test.")
+        st.caption("Counts and percentages per site and radial-file time for every QC test.")
         radial_flag_order = ("Pass", "Not evaluated", "Suspect", "Fail")
         per_file_stats = []
         for test_code in qc_labels:
@@ -389,6 +389,13 @@ else:
             per_test_stats["Total observations"] = per_test_stats[
                 list(radial_flag_order)
             ].sum(axis=1)
+            for flag in radial_flag_order:
+                per_test_stats[flag] = per_test_stats.apply(
+                    lambda row: f"{int(row[flag]):,} ({row[flag] / row['Total observations'] * 100:.1f}%)"
+                    if row["Total observations"]
+                    else f"{int(row[flag]):,} (0.0%)",
+                    axis=1,
+                )
             per_test_stats = per_test_stats[
                 [
                     "dataset_id",
