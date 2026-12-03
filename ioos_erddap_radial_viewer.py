@@ -353,7 +353,8 @@ def evaluate_radial_qc(frame, previous=None, max_speed=250, high_speed=150,
 
 
 def plot_radial_qc_arrows(frame, qc_column="PRIM", scale_minutes=12,
-                          color_override=None, layer_name=None, line_width=2):
+                          color_override=None, layer_name=None, line_width=2,
+                          time_window=None):
     """Plot radial velocity arrows whose geodesic length scales with speed and time."""
     from plotly.graph_objects import Figure, Scattermap
     from pyproj import Geod
@@ -422,8 +423,9 @@ def plot_radial_qc_arrows(frame, qc_column="PRIM", scale_minutes=12,
     else:
         center = {"lat": 27.5, "lon": -82.0}
     stamp = pd.Timestamp(data.time_utc.iloc[0]).strftime("%Y-%m-%d %H:%M UTC") if "time_utc" in data and len(data) else ""
+    title_suffix = time_window if time_window is not None else stamp
     fig.update_layout(
-        title=f"{qc_column} QC arrows · {stamp}", height=680,
+        title=f"{qc_column} QC arrows" + (f" · {title_suffix}" if title_suffix else ""), height=680,
         map={"style": "open-street-map", "center": center, "zoom": 6},
         margin={"l": 0, "r": 0, "t": 50, "b": 0},
         legend={"title": {"text": "QC result"}},
