@@ -368,7 +368,10 @@ else:
         st.caption("PRIM flag codes: 1 = Pass · 2 = Not evaluated · 3 = Suspect · 4 = Fail")
     st.dataframe(summary, use_container_width=True, hide_index=True)
 
-    fig = plot_radial_qc_arrows(qc, qc_column=qc_column, scale_minutes=radial_arrow_minutes)
+    fig = plot_radial_qc_arrows(
+        qc, qc_column=qc_column, scale_minutes=radial_arrow_minutes,
+        time_window=f"{left:%Y-%m-%d %H:%M}–{right:%Y-%m-%d %H:%M} UTC",
+    )
     if vector_settings["show_angles"]:
         add_crossing_angles(fig, qc, vector_settings["angle_proximity_km"])
 
