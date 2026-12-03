@@ -368,6 +368,26 @@ else:
         st.caption("PRIM flag codes: 1 = Pass · 2 = Not evaluated · 3 = Suspect · 4 = Fail")
     st.dataframe(summary, use_container_width=True, hide_index=True)
 
+    with st.expander("Individual radial-file stats"):
+        st.caption(f"Counts per site and radial-file time, grouped by {qc_column}.")
+        radial_flag_order = ("Pass", "Not evaluated", "Suspect", "Fail")
+        per_file = qc.assign(
+            qc_result=qc[qc_column].map(FLAG_LABELS).fillna("Not evaluated")
+        )
+        per_file = (
+            per_file.groupby(["dataset_id", "time_utc", "qc_result"])
+            .size()
+            .unstack(fill_value=0)
+            .reindex(columns=radial_flag_order, fill_value=0)
+            .reset_index()
+        )
+        per_file.insert(
+            2, "Total observations", per_file[list(radial_flag_order)].sum(axis=1)
+        )
+        per_file = per_file.rename(columns={"time_utc": "Radial file time (UTC)"})
+        per_file = per_file.sort_values(["dataset_id", "Radial file time (UTC)"])
+        st.dataframe(per_file, use_container_width=True, hide_index=True)
+
     fig = plot_radial_qc_arrows(
         qc, qc_column=qc_column, scale_minutes=radial_arrow_minutes,
         time_window=f"{left:%Y-%m-%d %H:%M}–{right:%Y-%m-%d %H:%M} UTC",
