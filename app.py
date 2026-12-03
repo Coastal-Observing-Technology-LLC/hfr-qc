@@ -364,7 +364,13 @@ else:
     summary = qc.groupby(["dataset_id", qc_column]).size().rename("observations").reset_index()
     summary[qc_column] = summary[qc_column].map(FLAG_LABELS).fillna("Not evaluated")
     summary = summary.rename(columns={"dataset_id": "Site", qc_column: "Test"})
-    summary["percent"] = (summary.observations / summary.groupby("Site").observations.transform("sum") * 100).round(1)
+    summary["total_observations"] = summary.groupby("Site").observations.transform("sum")
+    summary["percent"] = (summary.observations / summary["total_observations"] * 100).round(1)
+    summary["obs/total obs (%)"] = summary.apply(
+        lambda row: f"{int(row['observations']):,}/{int(row['total_observations']):,} ({row['percent']:.1f}%)",
+        axis=1,
+    )
+    summary = summary[["Site", "Test", "obs/total obs (%)"]]
     st.write(f"Fetched {len(radial_frames)} selected radial files across {qc.dataset_id.nunique()} radar datasets; {len(qc):,} radial observations were QC checked.")
     st.dataframe(summary, use_container_width=True, hide_index=True)
 
