@@ -437,7 +437,7 @@ else:
             fig.add_trace(trace)
 
     if vectors.empty:
-        st.warning("No total vectors met the coverage, radial-count, and geometry settings. Try more radars or broader vector settings.")
+        st.warning("No total vectors met the coverage, radial-count, and geometry settings. Try more radars, broader vector settings, or an earlier time.")
     else:
         vector_fig = plot_radial_qc_arrows(
             vectors, qc_column=None, scale_minutes=vector_settings["vector_arrow_minutes"],
