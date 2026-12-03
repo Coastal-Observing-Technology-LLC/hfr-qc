@@ -366,11 +366,11 @@ else:
     summary = summary.rename(columns={"dataset_id": "Site", qc_column: "Test"})
     summary["total_observations"] = summary.groupby("Site").observations.transform("sum")
     summary["percent"] = (summary.observations / summary["total_observations"] * 100).round(1)
-    summary["obs/total obs (%)"] = summary.apply(
+    summary["Observations/Total Observations"] = summary.apply(
         lambda row: f"{int(row['observations']):,}/{int(row['total_observations']):,} ({row['percent']:.1f}%)",
         axis=1,
     )
-    summary = summary[["Site", "Test", "obs/total obs (%)"]]
+    summary = summary[["Site", "Test", "Observations/Total Observations"]]
     st.write(f"Fetched {len(radial_frames)} selected radial files across {qc.dataset_id.nunique()} radar datasets; {len(qc):,} radial observations were QC checked.")
     st.dataframe(summary, use_container_width=True, hide_index=True)
 
